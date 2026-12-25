@@ -1,0 +1,23 @@
+import type { Metadata, Viewport } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "ApexPoker Vision",
+  description: "Entrenador de poker con visión por cámara, 100 % en el dispositivo.",
+  appleWebApp: { capable: true, title: "ApexPoker", statusBarStyle: "black-translucent" },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#07130e",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="es" className="h-full antialiased">
+      <body className="min-h-dvh font-sans">{children}</body>
+    </html>
+  );
+}
