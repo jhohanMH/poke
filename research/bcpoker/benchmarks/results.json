@@ -1,0 +1,144 @@
+{
+ "cards": 29,
+ "images": 5,
+ "missing_glyphs": [
+  "mac-2026-11 10s"
+ ],
+ "native": {
+  "blobs": {
+   "same_typeface": {
+    "rank_ok": 8,
+    "rank_n": 8,
+    "suit_ok": 15,
+    "suit_n": 17,
+    "color_ok": 27,
+    "color_n": 29,
+    "errors": [
+     "mobile-2025-11 5s: palo c (ncc 0.86, margen 0.04)",
+     "mac-2026-11 10s: palo None (ncc 0.00, margen 0.00)",
+     "mac-2026-11 Jd: color",
+     "mac-2026-11 2h: color"
+    ]
+   },
+   "other_typeface": {
+    "rank_ok": 15,
+    "rank_n": 21,
+    "suit_ok": 20,
+    "suit_n": 27,
+    "color_ok": 27,
+    "color_n": 29,
+    "errors": [
+     "mobile-2025-11 6d: rango 8 (ncc 0.72, margen 0.07)",
+     "mobile-2025-11 5s: palo c (ncc 0.91, margen 0.07)",
+     "desktop-2025-12 Ac: rango 10 (ncc 0.49, margen 0.01)",
+     "desktop-2025-12 5d: palo h (ncc 0.75, margen 0.01)",
+     "desktop-2025-12 3c: palo s (ncc 0.88, margen 0.10)",
+     "desktop-2025-12 Ad: rango 10 (ncc 0.50, margen 0.02)",
+     "mobileweb-2026-04 6s: rango 8 (ncc 0.61, margen 0.03)",
+     "mobileweb-2026-04 6s: palo c (ncc 0.82, margen 0.04)",
+     "mac-2026-11 9s: palo c (ncc 0.87, margen 0.02)",
+     "mac-2026-11 As: palo c (ncc 0.87, margen 0.05)",
+     "mac-2026-11 10s: rango A (ncc 0.50, margen 0.06)",
+     "mac-2026-11 10s: palo None (ncc 0.00, margen 0.00)",
+     "mac-2026-11 6c: rango 8 (ncc 0.61, margen 0.00)",
+     "mac-2026-11 Jd: color",
+     "mac-2026-11 2h: color"
+    ]
+   }
+  },
+  "fixed_boxes": {
+   "same_typeface": {
+    "rank_ok": 6,
+    "rank_n": 8,
+    "suit_ok": 5,
+    "suit_n": 17,
+    "color_ok": 27,
+    "color_n": 29,
+    "errors": [
+     "mobile-2025-11 4h: rango K (ncc 0.34, margen 0.01)",
+     "mobile-2025-11 4h: palo d (ncc 0.27, margen 0.34)",
+     "mobile-2025-11 Jh: palo d (ncc 0.49, margen 0.19)",
+     "mobile-2025-11 5s: palo c (ncc 0.10, margen 0.17)",
+     "desktop-2025-12 Kd: palo h (ncc 0.49, margen 0.43)",
+     "desktop-2025-12 5d: palo h (ncc 0.48, margen 0.44)",
+     "desktop-2025-12 Ad: palo h (ncc 0.47, margen 0.44)",
+     "desktop-2025-12 4s: rango J (ncc 0.33, margen 0.04)",
+     "mobileweb-2026-04 5h: palo d (ncc -0.11, margen 0.01)",
+     "mobileweb-2026-04 10c: palo s (ncc 0.34, margen 0.25)",
+     "mobileweb-2026-04 6s: palo c (ncc 0.07, margen 0.05)",
+     "mac-2026-11 9s: palo c (ncc 0.05, margen 0.05)",
+     "mac-2026-11 10s: palo c (ncc 0.34, margen 0.35)",
+     "mac-2026-11 6c: palo s (ncc 0.07, margen 0.04)",
+     "mac-2026-11 Jd: color",
+     "mac-2026-11 2h: color"
+    ]
+   },
+   "other_typeface": {
+    "rank_ok": 12,
+    "rank_n": 21,
+    "suit_ok": 15,
+    "suit_n": 27,
+    "color_ok": 27,
+    "color_n": 29,
+    "errors": [
+     "mobile-2025-11 Jh: rango 3 (ncc 0.38, margen 0.15)",
+     "mobile-2025-11 6d: rango J (ncc 0.22, margen 0.09)",
+     "mobile-2025-11 6d: palo h (ncc 0.69, margen 0.88)",
+     "desktop-2025-12 Ac: rango 6 (ncc 0.75, margen 0.16)",
+     "desktop-2025-12 Kd: palo h (ncc 0.09, margen 0.09)",
+     "desktop-2025-12 5d: palo h (ncc 0.08, margen 0.06)",
+     "desktop-2025-12 Ad: rango 6 (ncc 0.75, margen 0.17)",
+     "desktop-2025-12 Ad: palo h (ncc 0.07, margen 0.06)",
+     "desktop-2025-12 7h: palo d (ncc 0.29, margen 0.17)",
+     "desktop-2025-12 4s: palo c (ncc 0.04, margen 0.02)",
+     "desktop-2026-01 8h: palo d (ncc 0.69, margen 0.18)",
+     "desktop-2026-01 5c: palo s (ncc 0.79, margen 0.50)",
+     "desktop-2026-01 6h: rango A (ncc 0.75, margen 0.14)",
+     "desktop-2026-01 6h: palo d (ncc 0.68, margen 0.17)",
+     "desktop-2026-01 5c: palo s (ncc 0.79, margen 0.50)",
+     "desktop-2026-01 Kc: palo s (ncc 0.55, margen 0.04)",
+     "mobileweb-2026-04 5h: palo d (ncc 0.55, margen 0.03)",
+     "mobileweb-2026-04 6s: rango 8 (ncc 0.65, margen 0.03)",
+     "mac-2026-11 As: rango 4 (ncc 0.53, margen 0.00)",
+     "mac-2026-11 6c: rango 8 (ncc 0.57, margen 0.01)",
+     "mac-2026-11 Jd: color",
+     "mac-2026-11 Jd: rango 3 (ncc 0.35, margen 0.09)",
+     "mac-2026-11 2h: color"
+    ]
+   }
+  }
+ },
+ "degraded_same_card": {
+  "48px": {
+   "n": 25,
+   "rank_ok": 25,
+   "suit_ok": 19
+  },
+  "40px": {
+   "n": 29,
+   "rank_ok": 29,
+   "suit_ok": 22
+  },
+  "32px": {
+   "n": 29,
+   "rank_ok": 28,
+   "suit_ok": 22
+  },
+  "24px": {
+   "n": 29,
+   "rank_ok": 26,
+   "suit_ok": 18
+  },
+  "20px": {
+   "n": 29,
+   "rank_ok": 21,
+   "suit_ok": 12
+  },
+  "16px": {
+   "n": 29,
+   "rank_ok": 21,
+   "suit_ok": 10
+  }
+ },
+ "python_ms_per_7_cards_this_machine": 3.14
+}

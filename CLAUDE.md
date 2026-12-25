@@ -32,6 +32,8 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Cartas:** enteros 0..51 (`rango * 4 + palo`), definidos en `src/shared/cards.ts`.
 - **Bucles críticos:** arrays tipados preasignados, sin crear objetos por iteración.
 
+- **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara en vivo. Evidencia y decisiones en `research/bcpoker/`, empezando por `recording_spec.md`.
+
 ## Presupuestos (medir en un móvil real, no suponer)
 
 | Tramo | Límite |

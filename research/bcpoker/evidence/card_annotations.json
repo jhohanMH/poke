@@ -1,0 +1,336 @@
+{
+ "note": "Rectángulos en píxeles de la imagen original. Etiquetas leídas a ojo. Las imágenes no se guardan aquí; el script las descarga y comprueba el sha256.",
+ "images": [
+  {
+   "id": "mobile-2025-11",
+   "image_url": "https://www.pokerscout.com/wp-content/uploads/2025/11/BCPoker-Mobile-App.png",
+   "page_url": "https://www.cardplayer.com/online-poker/bcpoker",
+   "sha256": "046f40a1991bee5bccce7adb062d6167b57c79dc3af14ac205c925fd3345de55",
+   "size": [
+    350,
+    690
+   ],
+   "http_last_modified": "2025-11-26",
+   "typeface": "A",
+   "cards": [
+    {
+     "rect": [
+      90,
+      339,
+      31,
+      43
+     ],
+     "label": "4h"
+    },
+    {
+     "rect": [
+      125,
+      339,
+      31,
+      43
+     ],
+     "label": "Jh"
+    },
+    {
+     "rect": [
+      160,
+      339,
+      30,
+      43
+     ],
+     "label": "6d"
+    },
+    {
+     "rect": [
+      194,
+      339,
+      31,
+      43
+     ],
+     "label": "5s"
+    }
+   ]
+  },
+  {
+   "id": "desktop-2025-12",
+   "image_url": "https://beastsofpoker.com/wp-content/uploads/2025/11/NL1000-table.png",
+   "page_url": "https://beastsofpoker.com/bcpoker-review/",
+   "sha256": "9c9ff5769a63e5dfb2886fe9af30746674155cf58497ec6c912da9fc2d85ddf0",
+   "size": [
+    1806,
+    1000
+   ],
+   "http_last_modified": "2025-12-01",
+   "typeface": "A",
+   "cards": [
+    {
+     "rect": [
+      487,
+      141,
+      62,
+      89
+     ],
+     "label": "Ac"
+    },
+    {
+     "rect": [
+      557,
+      141,
+      62,
+      89
+     ],
+     "label": "Kd"
+    },
+    {
+     "rect": [
+      667,
+      307,
+      85,
+      120
+     ],
+     "label": "5d"
+    },
+    {
+     "rect": [
+      763,
+      307,
+      85,
+      120
+     ],
+     "label": "3c"
+    },
+    {
+     "rect": [
+      860,
+      306,
+      84,
+      121
+     ],
+     "label": "Ad"
+    },
+    {
+     "rect": [
+      956,
+      306,
+      85,
+      121
+     ],
+     "label": "7h"
+    },
+    {
+     "rect": [
+      1052,
+      307,
+      85,
+      120
+     ],
+     "label": "4s"
+    }
+   ]
+  },
+  {
+   "id": "desktop-2026-01",
+   "image_url": "https://www.cardplayer.com/wp-content/uploads/2026/01/Multi-table-Launch-29-Jan-2026.png",
+   "page_url": "https://www.cardplayer.com/poker-news/1634992-bcpoker-unveils-major-platform-upgrade-with-multi-table-play-revamped-mobile-app-and-expanded-rewards",
+   "sha256": "46f65b80273cdc8326f77929ab9db60da5b77fa9fd2b466c1a0994100ff05f0b",
+   "size": [
+    2555,
+    1375
+   ],
+   "http_last_modified": "2026-01-31",
+   "typeface": "B",
+   "cards": [
+    {
+     "rect": [
+      499,
+      955,
+      51,
+      72
+     ],
+     "label": "8h"
+    },
+    {
+     "rect": [
+      557,
+      955,
+      51,
+      72
+     ],
+     "label": "5c"
+    },
+    {
+     "rect": [
+      615,
+      955,
+      51,
+      72
+     ],
+     "label": "6h"
+    },
+    {
+     "rect": [
+      673,
+      955,
+      51,
+      72
+     ],
+     "label": "Qs"
+    },
+    {
+     "rect": [
+      731,
+      955,
+      51,
+      72
+     ],
+     "label": "10h"
+    },
+    {
+     "rect": [
+      1779,
+      955,
+      51,
+      72
+     ],
+     "label": "5c"
+    },
+    {
+     "rect": [
+      1837,
+      955,
+      51,
+      72
+     ],
+     "label": "3s"
+    },
+    {
+     "rect": [
+      1895,
+      955,
+      51,
+      72
+     ],
+     "label": "Kc"
+    }
+   ]
+  },
+  {
+   "id": "mobileweb-2026-04",
+   "image_url": "https://storage.uploads.highrollpoker.com/cdn-cgi/image/fit=scale-down,format=auto,quality=85,width=1600/admin/pages/de356367-ae9d-4733-b200-1f968b6c35d8.webp",
+   "page_url": "https://highrollpoker.com/guides/bc-poker-review",
+   "sha256": "b15885c244f76502cc2bb2c11f52a8941e2a91ad719d0f7269ff966855fd2681",
+   "size": [
+    1600,
+    945
+   ],
+   "http_last_modified": "2026-04-26",
+   "typeface": "C",
+   "cards": [
+    {
+     "rect": [
+      672,
+      445,
+      48,
+      68
+     ],
+     "label": "5h"
+    },
+    {
+     "rect": [
+      724,
+      445,
+      48,
+      68
+     ],
+     "label": "10c"
+    },
+    {
+     "rect": [
+      776,
+      445,
+      48,
+      68
+     ],
+     "label": "6s"
+    }
+   ]
+  },
+  {
+   "id": "mac-2026-11",
+   "image_url": "https://www.vip-grinders.com/wp-content/uploads/2025/04/bcpoker-verify-hand-fairness-1600x951.webp",
+   "page_url": "https://www.vip-grinders.com/rakeback-deals/bcpoker-review/",
+   "sha256": "195591ebfaea418b96a4bf16782beab3eb1767f740905acabe1a4c49f9709a66",
+   "size": [
+    1600,
+    951
+   ],
+   "http_last_modified": "2026-11-03",
+   "typeface": "C",
+   "cards": [
+    {
+     "rect": [
+      694,
+      657,
+      34,
+      48
+     ],
+     "label": "9s"
+    },
+    {
+     "rect": [
+      738,
+      657,
+      34,
+      48
+     ],
+     "label": "As"
+    },
+    {
+     "rect": [
+      782,
+      657,
+      34,
+      48
+     ],
+     "label": "10s"
+    },
+    {
+     "rect": [
+      827,
+      657,
+      34,
+      48
+     ],
+     "label": "6c"
+    },
+    {
+     "rect": [
+      915,
+      657,
+      34,
+      48
+     ],
+     "label": "9c"
+    },
+    {
+     "rect": [
+      959,
+      657,
+      34,
+      48
+     ],
+     "label": "Jd"
+    },
+    {
+     "rect": [
+      1003,
+      657,
+      34,
+      48
+     ],
+     "label": "2h"
+    }
+   ]
+  }
+ ]
+}
