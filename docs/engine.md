@@ -1,0 +1,40 @@
+# Motor matemático
+
+Medido con `npm run bench` en un Xeon a 2,1 GHz con Node 22. **No predice un móvil**: falta medir en Android.
+
+## Evaluador
+
+| Opción | Tablas | Resultado |
+| --- | --- | --- |
+| Las 21 combinaciones, sin tablas | 0 | 0,06 M/s; se usa solo como juez en las pruebas |
+| Suma de claves con tabla comprimida (**elegida**) | 327 KB | 100 a 190 M/s; prepara las tablas en unos 60 ms |
+| Tabla 2+2 | unos 130 MB (publicado) | Descartada por memoria en móvil |
+
+Las claves son las de SKPokerEval. PokerHandEvaluator (Apache-2.0, unos 100 KB) y OMPEval (ISC, 200 KB) usan la misma idea en C++; no se copió su código.
+
+Correcto por enumeración: las 133.784.560 manos de 7 cartas dan las frecuencias conocidas de cada categoría (`bench/full-enum.ts`, también en CI).
+
+## TypeScript frente a Rust y WebAssembly
+
+Mismo algoritmo, percentil 50 en ms:
+
+| Tarea | TypeScript | WASM | WASM SIMD |
+| --- | --- | --- | --- |
+| 10.000 iteraciones, 1 rival | 1,4 | 0,3 | 0,4 |
+| 10.000 iteraciones, 8 rivales | 5,9 | 1,3 | 1,6 |
+| Flop exacto, 1.070.190 repartos | 25 | 4,9 | 5,0 |
+
+**Decisión: TypeScript.** Cumple el límite de 40 ms con holgura y evita una segunda cadena de compilación y `wasm-unsafe-eval` en la CSP. SIMD no aporta: WebAssembly no puede consultar tablas en paralelo.
+**Cuándo cambiar:** si el flop exacto supera 100 ms (p95) en un Android real. El prototipo está en `bench/wasm/`.
+
+## Equity
+
+- Un rival con flop, turn o river: enumeración exacta, también con rangos ponderados.
+- Preflop o varios rivales: Monte Carlo por lotes, mínimo 10.000 iteraciones. Para al llegar a 0,2 puntos de error estándar, a 200.000 iteraciones o a 40 ms.
+- Con varios rangos, un choque de cartas descarta el reparto entero. Repetir solo a un rival sesgaría el resultado.
+
+## Rangos
+
+- **All-in o fold mano a mano:** equilibrio calculado aquí por juego ficticio, explotable en menos de 0,0002 ciegas respecto a la matriz de equity estimada (100.000 repartos por enfrentamiento). A 10 ciegas: 58,3 % de all-in y 37,3 % de pago. Contrastado con 15 umbrales de [HoldemResources](https://www.holdemresources.net/hune). Solo vale para ese juego: dos jugadores, sin ante ni ICM.
+- **Mejor porcentaje y rango escrito:** parámetros para suponer rivales. No son GTO.
+- **Aperturas 6-max:** no incluidas. Hay conjuntos públicos con licencia abierta, pero sin un solver comprobable detrás.

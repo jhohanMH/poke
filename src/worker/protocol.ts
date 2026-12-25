@@ -1,4 +1,13 @@
 import type { Card } from "@/shared/cards";
+import type { Decision } from "@/gto/decision";
+import type { Category } from "./evaluator";
+import type { EquityOutput } from "./equity";
+
+/** Cómo se modela a cada rival. Los pesos son por las 169 manos. */
+export type VillainModel =
+  | { kind: "random" }
+  | { kind: "top"; fraction: number }
+  | { kind: "range"; text: string };
 
 export interface EquityRequest {
   type: "equity";
@@ -6,27 +15,20 @@ export interface EquityRequest {
   id: number;
   hero: [Card, Card];
   board: Card[];
-  opponents: number;
+  villains: VillainModel[];
   pot: number;
   toCall: number;
   effectiveStack: number;
 }
 
-export interface EquityResult {
+export interface EquityResult extends EquityOutput {
   type: "equity";
   id: number;
-  win: number;
-  tie: number;
-  equity: number;
-  /** Error estándar de la equity; 0 si el cálculo fue exacto. */
-  stdError: number;
-  method: "exact" | "monte-carlo";
-  samples: number;
-  potOdds: number;
+  hand: Category;
   spr: number;
-  evCall: number;
+  decision: Decision;
   elapsedMs: number;
 }
 
 export type EngineRequest = EquityRequest;
-export type EngineResponse = { type: "ready" } | EquityResult;
+export type EngineResponse = { type: "ready" } | EquityResult | { type: "error"; id: number; message: string };

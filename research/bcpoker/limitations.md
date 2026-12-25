@@ -1,4 +1,6 @@
-# Limitaciones
+# Limitaciones de la investigación pública
+
+Las de las grabaciones propias están en `recordings.md`.
 
 1. **Ningún video de juego fue visto.** YouTube limitó las peticiones (429) y pidió iniciar sesión; no se eludió. Solo se descargó V1 (26 s, pantallas de cuenta, revisado en 12 fotogramas). De otros 12 videos se miraron miniaturas; de 4, solo el título.
 2. **Sin términos oficiales.** `bcpoker.com` devuelve 403.

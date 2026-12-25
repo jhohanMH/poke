@@ -11,6 +11,9 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - `npm run dev`: desarrollo (la cámara exige HTTPS o `localhost`; para probar en el móvil, `npm run dev -- --experimental-https`)
 - `npm run build`: genera `out/`
 - `npm run typecheck`, `npm run lint`, `npm test`: deben pasar antes de cada commit
+- `npm run test:browser`: integración en Chromium; necesita `npm run build` antes y FFmpeg
+- `npm run bench`: rendimiento del motor
+- Evaluar grabaciones y regenerar plantillas: ver `research/bcpoker/recordings.md`
 
 ## Reglas estrictas
 
@@ -24,21 +27,30 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Decisiones de arquitectura
 
 - **Dos workers** (`vision` y `engine`): un fotograma lento no retrasa un cálculo ni al revés.
-- **Captura:** `requestVideoFrameCallback` → `createImageBitmap` → transferencia sin copia → `OffscreenCanvas` en el worker. Como máximo un fotograma en vuelo; si el worker está ocupado, se descarta el nuevo.
+- **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo.
+- **Cámara (pendiente):** `requestVideoFrameCallback` → `createImageBitmap` → transferencia al worker. Como máximo un fotograma en vuelo.
 - **Coordenadas:** las zonas se guardan normalizadas (0..1) respecto al fotograma, no a la pantalla.
 - **Estabilidad:** una detección se publica tras varios fotogramas coincidentes. Dos zonas nunca pueden mostrar la misma carta.
 - **Equity:** enumeración exacta cuando el espacio cabe en el presupuesto (river y turn contra un rival); si no, Monte Carlo con al menos 10.000 iteraciones. Siempre se informa el error estándar.
 - **Obsolescencia:** cada petición lleva un `id` creciente y la UI ignora respuestas antiguas.
 - **Cartas:** enteros 0..51 (`rango * 4 + palo`), definidos en `src/shared/cards.ts`.
 - **Bucles críticos:** arrays tipados preasignados, sin crear objetos por iteración.
+- **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
+- **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
+- **Motor en TypeScript,** no WASM: datos y condición para cambiar en `docs/engine.md`. Plataforma en `docs/architecture.md`.
+- **Service worker:** guarda la versión completa generada por `scripts/precache.mjs`. Debe devolver respuestas nuevas, porque los workers leen parámetros de su URL.
 
-- **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara en vivo. Evidencia y decisiones en `research/bcpoker/`, empezando por `recording_spec.md`.
+## Datos
+
+- Los videos, mosaicos y recortes no se suben nunca. Tampoco nombres de jugadores ni saldos.
+- Las manos con `"split": "val"` en `evidence/recordings.json` no se usan para ajustar plantillas ni umbrales.
+- Las mesas de `tests/synthetic.ts` detectan regresiones; no miden precisión real.
 
 ## Presupuestos (medir en un móvil real, no suponer)
 
 | Tramo | Límite |
 | --- | --- |
-| Visión, 7 zonas por fotograma | 15 ms |
+| Lectura de un mosaico (7 cartas y 2 importes) | 15 ms |
 | Equity, 10.000 iteraciones | 40 ms |
 | Toque manual → decisión en pantalla | 100 ms |
 | Vista de cámara | 60 FPS |
@@ -54,51 +66,48 @@ La detección por cámara suma además los fotogramas de votación: a 15 FPS, ca
 
 ```
 src/
-├── app/
-│   ├── layout.tsx            metadatos y viewport
-│   ├── page.tsx              monta PokerVisionApp
-│   ├── manifest.ts           manifiesto PWA
-│   ├── icon.svg, apple-icon.png
-│   └── globals.css           Tailwind y tokens de color
-├── shared/
-│   └── cards.ts              codificación de cartas y zonas
+├── app/                      páginas, manifiesto, iconos, tokens de color
+├── shared/cards.ts           codificación de cartas y zonas
 ├── worker/
-│   ├── engine.worker.ts      entrada del worker matemático
-│   ├── protocol.ts           mensajes tipados
-│   ├── client.ts             instancia el worker
+│   ├── engine.worker.ts      entrada; atiende solo la última petición
+│   ├── analyse.ts            petición completa, sin DOM
 │   ├── evaluator.ts          evaluador de 7 cartas
-│   ├── equity.ts             exacta o Monte Carlo
-│   └── odds.ts               pot odds, SPR, EV
+│   ├── equity.ts, rng.ts     exacta o Monte Carlo
+│   ├── odds.ts               pot odds, SPR, EV
+│   └── protocol.ts, client.ts
 ├── vision/
-│   ├── vision.worker.ts      entrada del worker de visión
-│   ├── protocol.ts           mensajes tipados
-│   ├── client.ts             instancia el worker
-│   ├── camera.ts             captura y contrapresión
-│   ├── roi.ts                zonas y calibración
-│   ├── binarize.ts           umbral adaptativo
-│   ├── template-match.ts     rango y palo
-│   ├── color.ts              2 o 4 colores
-│   └── stabilizer.ts         votación temporal
+│   ├── vision.worker.ts      entrada del análisis de grabaciones
+│   ├── recording.ts          archivo de video → mosaicos
+│   ├── atlas.ts, glyph.ts    mosaico, manchas de tinta y plantillas
+│   ├── card-reader.ts        rango, palo y atenuado
+│   ├── amount-reader.ts      bote y stack
+│   ├── stabilizer.ts         votación temporal
+│   ├── hand-tracker.ts       lecturas → manos
+│   ├── recording-analyzer.ts une todo lo anterior
+│   ├── profiles/             zonas y plantillas por cliente
+│   ├── camera.ts             pendiente
+│   └── protocol.ts, client.ts
 ├── gto/
 │   ├── hand-index.ts         169 manos iniciales
-│   ├── preflop-ranges.ts     rangos con fuente
-│   └── decision.ts           recomendación final
-└── components/
-    ├── PokerVisionApp.tsx    raíz cliente y workers
-    ├── CameraStage.tsx       video
-    ├── RoiOverlay.tsx        zonas calibrables
-    ├── CardSlot.tsx          botón de carta
-    ├── CardPicker.tsx        selector de 2 toques
-    ├── TableInputs.tsx       bote, apuesta, stack, rivales
-    └── DecisionPanel.tsx     resultado
+│   ├── range-parser.ts       "22+, A2s+, KTo+"
+│   ├── preflop-ranges.ts     push/fold y porcentajes, con fuente
+│   └── decision.ts           EV de pagar
+└── components/               calculadora, all-in o fold, grabaciones
+scripts/                      resolver push/fold, plantillas, evaluación, precache
+bench/                        rendimiento y prototipo WASM
+tests/                        unitarias; browser/ usa Chromium
 ```
 
-## Fases
+## Estado (25-12-2026)
 
-1. Esqueleto (hecho)
-2. Motor: evaluador, equity, odds, rangos, con tests
-3. Visión: captura, zonas, reconocimiento
-4. Interfaz completa
-5. Service worker para uso sin conexión y despliegue en Vercel
+| Fase | Estado |
+| --- | --- |
+| 1. Esqueleto | Hecha |
+| 2. Motor | Hecha; falta medir en Android |
+| 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340 |
+| 3b. Visión por cámara de cartas físicas | Pendiente: `camera.ts`, `CameraStage.tsx`, `RoiOverlay.tsx` |
+| 4. Interfaz | Hecha, salvo la cámara |
+| 5. Sin conexión | Hecha |
+| 5b. Despliegue en Vercel | Pendiente |
 
-Los archivos marcados `Pendiente (fase N)` aún no tienen lógica.
+Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable.

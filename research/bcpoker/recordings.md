@@ -1,0 +1,105 @@
+# Análisis de las dos grabaciones propias
+
+Grabadas el 25-12-2026 en Android 17 con la app en español (es-MX). Los videos no están en el repositorio. Aquí no se citan nombres de jugadores ni saldos.
+
+| | v1 | v2 |
+| --- | --- | --- |
+| Contenido | Torneo gratuito NLHE de 8, con ciegas de 100/200 a 400/800 | Mesa de cash NLHE 0,02/0,05 |
+| Duración | 13:09 | 4:09 |
+| Imagen | 1080x2340, H.264, 10,5 Mb/s | 1080x2340, H.264, 6,8 Mb/s |
+| Fotogramas | 48.496, cadencia variable, 61,4 de media | 15.273, 61,3 de media |
+| SHA-256 | `18b5be5e…786730` | `106e2a60…369bb6` |
+
+Hashes completos y verdad de referencia en `evidence/recordings.json`. Revisión: un fotograma cada 5 s en v1 y cada 3 s en v2, más 35 a resolución nativa y todas las lecturas a 10 por segundo.
+
+## Cronología
+
+| Video | Tiempo | Observado |
+| --- | --- | --- |
+| v1 | 0:00-0:50 | Arranque, lobby, menú lateral, lista de torneos, ficha del torneo |
+| v1 | 0:55-1:54 | Mesa como espectador: "Esperando la siguiente mano" |
+| v1 | 1:57-12:32 | 11 manos con cartas propias |
+| v1 | 11:25 | Cortina de notificaciones de Android sobre la mesa |
+| v1 | 12:35-12:44 | Ventana de eliminación con la mano final; menú de mesa |
+| v1 | 12:50-13:09 | Lobby y ficha con "Has sido eliminado" |
+| v2 | 0:00-0:03 | Lobby y ventana de entrada a la mesa |
+| v2 | 0:06-1:22 | Sentado, en espera |
+| v2 | 1:24-3:46 | 2 manos; ventana de recompra en 3:48 |
+| v2 | 3:54-4:09 | Menú de mesa |
+
+## Hallazgos (observados)
+
+| Hallazgo | Tiempo |
+| --- | --- |
+| Tablero y cartas propias en posición fija, idéntica en torneo y cash | v1 2:55, v2 1:45 |
+| Tipografía C; J, Q y K llevan pinta grande, sin figura | v1 6:35, v2 3:21 |
+| Dos colores: rojo 177,23,38 y negro sobre papel 235 | v1 3:10 |
+| Carta que no forma parte de la jugada: papel baja a unos 135, conserva posición | v1 3:10 |
+| Borde dorado en las cartas de la jugada; puede coincidir con atenuado | v1 4:30, v2 2:33 |
+| Tras retirarse, las cartas propias siguen visibles y atenuadas | v1 4:25 |
+| El flop sale apilado: la 3.ª carta cubre el hueco 1 unos 0,2 s y luego se abren | v1 2:53 |
+| Las cartas propias llegan de dorso y giran | v1 4:34 |
+| Sin showdown puede aparecer un dorso en la carta siguiente | v1 3:25 |
+| All-in: se muestran cartas, probabilidad y cartas que ayudan | v1 1:45 |
+| Aviso "Alguien está all-in" tapa el bote total | v1 4:40 |
+| Emojis animados tapan asientos, no cartas | v1 8:40-9:15 |
+| Bote total en amarillo; bote principal y secundarios en blanco | v1 4:25 |
+| Importes: `9,975`, `10.65K`, `$0.52` | v1 1:15, v2 1:45 |
+| Tamaños en BB preflop y en fracción del bote después | v1 2:00, 2:45 |
+| "Código de imparcialidad" al empezar la mano | v1 7:35 |
+
+**Deducido, no observado:** que la posición fija se mantenga en móviles con otra proporción.
+
+## Riesgos de lectura y respuesta
+
+| Situación | Respuesta del código |
+| --- | --- |
+| Flop apilado | La carta debe mantenerse 250 ms |
+| Giro, dorso o carta en movimiento | Se exige papel neutro en ambos bordes |
+| Atenuada o con borde | Umbral relativo al papel de cada carta |
+| Texto tapado o cortado | Se rechaza el importe |
+| Cortina o ventana encima | La mano se retoma si vuelve en 20 s con las mismas cartas |
+| Ventana final con cartas | Está fuera de las zonas de lectura |
+
+## Contraste con la investigación en Internet
+
+| Aspecto | Fuentes públicas | Grabaciones |
+| --- | --- | --- |
+| Mesa vertical, 8 asientos | Coincide (I1, I4) | Confirmado |
+| "10" y no "T" | Coincide | Confirmado |
+| Tipografía C | abr. y nov. 2026 | Confirmada en dic. 2026 |
+| Figuras en J, Q, K | Sí (I1 a I5) | **No**: solo pinta grande |
+| Cartas propias solapadas | Escritorio (I3) | No en móvil |
+| Reforma del centro de eventos | Noticia del 6-8-2026 (R8) | Compatible: "Centro de eventos" en el menú |
+| Baraja de 4 colores | Declarada (R7) | Sin observar |
+
+Sigue faltando evidencia de: baraja de 4 colores, PLO y 6+, historial "Hands Details" en móvil, repetición de manos, otras proporciones de pantalla y número de versión de la app.
+
+## Resultados
+
+Plantillas aprendidas solo con v1 hasta 8:09 (y el símbolo `$`, tomado de v2 antes de la primera mano propia). El resto se reservó.
+
+| Medida | Desarrollo | Reservadas |
+| --- | --- | --- |
+| Cartas en fotogramas anotados | 116/116 | 184/184 |
+| Falsos positivos en huecos vacíos | 0/87 | 0/96 |
+| Importes correctos | 33/34, 1 rechazado | 32/32 |
+| Lecturas sueltas erróneas a 10 por segundo | 12 de 10.566 | 9 de 16.790 |
+| Manos reconstruidas sin error | 8/8 | 6/6 |
+
+Las 21 lecturas sueltas erróneas son el flop apilado; el estabilizador las elimina todas.
+
+Con las manos reservadas y el video reducido hasta 360 px de ancho no hubo ninguna carta ni importe erróneo, solo rechazos (`benchmarks/robustness-results.json`).
+
+**Cautelas:** un solo dispositivo y 14 manos; varios fotogramas muestran la misma carta, así que las muestras no son independientes. El límite temporal de una mano reservada se corrigió de 574,0 a 574,5 s tras comprobar en la imagen que la anotación era imprecisa.
+
+## Repetir la evaluación
+
+```
+npx tsx scripts/extract-atlas.mts v1.mp4 mosaicos1   # una sola vez, unos 2 min
+npx tsx scripts/extract-atlas.mts v2.mp4 mosaicos2
+npx tsx scripts/evaluate-recordings.mts v1.mp4 v2.mp4 mosaicos1 mosaicos2
+npx tsx scripts/robustness.mts v1.mp4 v2.mp4
+```
+
+`scripts/learn-templates.mts` vuelve a generar las plantillas.

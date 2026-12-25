@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { OfflineSupport } from "@/components/OfflineSupport";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className="h-full antialiased">
-      <body className="min-h-dvh font-sans">{children}</body>
+      <body className="min-h-dvh font-sans">{children}<OfflineSupport /></body>
     </html>
   );
 }

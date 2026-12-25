@@ -1,43 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { SLOTS } from "@/shared/cards";
-import { createVisionWorker } from "@/vision/client";
-import type { VisionResponse } from "@/vision/protocol";
-import { createEngineWorker } from "@/worker/client";
-import type { EngineResponse } from "@/worker/protocol";
+import { useState } from "react";
+import { PushFoldTrainer } from "./PushFoldTrainer";
+import { RecordingReview } from "./RecordingReview";
+import { EMPTY_SITUATION, Trainer } from "./Trainer";
 
-/** Esqueleto: solo comprueba que ambos workers arrancan. */
+const TABS = { trainer: "Calculadora", pushFold: "All-in o fold", recordings: "Grabaciones" } as const;
+type Tab = keyof typeof TABS;
+
 export function PokerVisionApp() {
-  const [engineReady, setEngineReady] = useState(false);
-  const [visionReady, setVisionReady] = useState(false);
-
-  useEffect(() => {
-    const engine = createEngineWorker();
-    const vision = createVisionWorker();
-    engine.onmessage = ({ data }: MessageEvent<EngineResponse>) => {
-      if (data.type === "ready") setEngineReady(true);
-    };
-    vision.onmessage = ({ data }: MessageEvent<VisionResponse>) => {
-      if (data.type === "ready") setVisionReady(true);
-    };
-    return () => {
-      engine.terminate();
-      vision.terminate();
-    };
-  }, []);
-
+  const [tab, setTab] = useState<Tab>("trainer");
+  const [situation, setSituation] = useState(EMPTY_SITUATION);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-6">
-      <h1 className="text-2xl font-semibold">ApexPoker Vision</h1>
-      <dl className="grid grid-cols-[1fr_auto] gap-y-3 rounded-2xl bg-panel p-5">
-        <dt className="text-muted">Motor matemático</dt>
-        <dd className={engineReady ? "text-accent" : ""}>{engineReady ? "Listo" : "Iniciando"}</dd>
-        <dt className="text-muted">Visión</dt>
-        <dd className={visionReady ? "text-accent" : ""}>{visionReady ? "Listo" : "Iniciando"}</dd>
-        <dt className="text-muted">Zonas de encuadre</dt>
-        <dd>{SLOTS.length}</dd>
-      </dl>
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <h1 className="text-xl font-semibold">ApexPoker Vision</h1>
+      <nav aria-label="Secciones" className="grid grid-cols-3 rounded-lg bg-panel p-1">
+        {(Object.keys(TABS) as Tab[]).map((t) => (
+          <button key={t} type="button" onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined} className={`h-11 rounded-md text-sm ${tab === t ? "bg-felt font-semibold" : "text-muted"}`}>
+            {TABS[t]}
+          </button>
+        ))}
+      </nav>
+      {/* Las secciones siguen montadas: cambiar de una a otra no interrumpe un análisis. */}
+      <div hidden={tab !== "trainer"}><Trainer situation={situation} onChange={setSituation} /></div>
+      <div hidden={tab !== "pushFold"}><PushFoldTrainer /></div>
+      <div hidden={tab !== "recordings"}>
+        <RecordingReview onStudy={(s) => { setSituation(s); setTab("trainer"); window.scrollTo(0, 0); }} />
+      </div>
     </main>
   );
 }

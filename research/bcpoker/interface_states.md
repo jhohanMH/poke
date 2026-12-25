@@ -22,6 +22,6 @@
 - Los importes aparecen en dólares, sin símbolo, o en BB con coma decimal (I3, I1, I7).
 - Las mini cartas de otras mesas (I3) pueden confundirse con las propias.
 
-## Sin observar
+## Animaciones
 
-Animaciones y transiciones (reparto, giro de cartas, recogida del bote), reconexión, doble tablero, mesas PLO y 6+, reproductor de manos y menú de opciones por dentro. Ningún video de juego se pudo reproducir.
+Observadas en las grabaciones propias, con sus tiempos en `recordings.md`.

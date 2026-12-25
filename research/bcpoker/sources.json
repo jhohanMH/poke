@@ -375,6 +375,26 @@
    "date": "2026-06-27",
    "date_basis": "fecha indicada en la página",
    "notes": ""
+  },
+  {
+   "id": "R8",
+   "url": "https://pokerlife.com.br/noticias/bcpoker-lanca-atualizacao-mudancas-interface-satelites",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída",
+   "date": "2026-08-06",
+   "date_basis": "fecha indicada en la página",
+   "notes": "Cita el anuncio de @bcpokerofficial: centro de eventos, audio, mini app de Telegram, satélites"
+  },
+  {
+   "id": "G1",
+   "url": null,
+   "kind": "grabación propia",
+   "official": false,
+   "access": "analizada completa",
+   "date": "2026-12-25",
+   "date_basis": "metadatos",
+   "notes": "v1 y v2 en evidence/recordings.json; no publicadas"
   }
  ]
 }

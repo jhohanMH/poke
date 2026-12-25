@@ -6,6 +6,12 @@
   --color-ink: #e8f3ed;
   --color-muted: #8fa89b;
   --color-accent: #34d399;
+  --color-warn: #fbbf77;
+  --color-paper: #f4f4f2;
+  --color-club: #14713f;
+  --color-diamond: #1559c4;
+  --color-heart: #bd1328;
+  --color-spade: #17191c;
 }
 
 body {

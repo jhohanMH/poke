@@ -1,0 +1,126 @@
+/**
+ * Reproduce las grabaciones con el código de la app y compara con la verdad de referencia.
+ * Uso: npx tsx scripts/evaluate-recordings.mts v1.mp4 v2.mp4 mosaicos_v1 mosaicos_v2
+ */
+import { writeFileSync } from "node:fs";
+import { cardName, parseCards, SLOTS } from "@/shared/cards";
+import { AmountReader, parseAmount } from "@/vision/amount-reader";
+import { TILES } from "@/vision/atlas";
+import { CardReader } from "@/vision/card-reader";
+import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
+import { RecordingAnalyzer } from "@/vision/recording-analyzer";
+import { atlasAt, storedAtlases } from "./lib/atlas-stream";
+import { expected, pool, sha256, truth } from "./lib/dataset";
+
+const files: Record<string, string> = { v1: process.argv[2], v2: process.argv[3] };
+const dirs: Record<string, string> = { v1: process.argv[4], v2: process.argv[5] };
+const fps = 10;
+const { rois } = BCPOKER_MOBILE;
+const DEV_END = 489;
+const names = (cs: readonly (number | null)[]) => cs.map((c) => (c === null ? "--" : cardName(c))).join(" ");
+
+for (const [id, f] of Object.entries(files))
+  if ((await sha256(f)) !== truth.recordings[id].sha256) throw new Error(`${id}: el archivo no es el anotado`);
+
+// 1. Fotogramas anotados: lectura aislada, sin ayuda temporal.
+const blank = () => ({ cardsShown: 0, correct: 0, missed: 0, wrong: 0, emptySlots: 0, falsePositives: 0 });
+const still = { dev: blank(), val: blank() };
+const problems: string[] = [];
+const reader = new CardReader(BCPOKER_MOBILE.cards);
+const views = truth.hands.flatMap((h) => Object.entries(h.seen).map(([t, n]) => ({ h, t: +t, n })));
+await pool(views, async ({ h, t, n }) => {
+  const px = await atlasAt(files[h.rec], t, rois);
+  const s = still[h.split];
+  expected(h, n).forEach((want, i) => {
+    const { card } = reader.read(px, TILES[SLOTS[i]]);
+    if (want === null) {
+      s.emptySlots++;
+      if (card !== null) s.falsePositives++;
+    } else {
+      s.cardsShown++;
+      if (card === want) s.correct++;
+      else if (card === null) s.missed++;
+      else s.wrong++;
+    }
+    if (card !== want) problems.push(`${h.id} ${t}s ${SLOTS[i]}: ${names([want])} -> ${names([card])}`);
+  });
+});
+
+const amounts = new AmountReader(BCPOKER_MOBILE.digits);
+const money = { dev: { n: 0, correct: 0, rejected: 0, wrong: 0 }, val: { n: 0, correct: 0, rejected: 0, wrong: 0 } };
+const amountViews = (["pots", "stacks"] as const).flatMap((k) =>
+  Object.entries(truth[k]).flatMap(([rec, m]) => Object.entries(m).map(([t, s]) => ({ k, rec, t: +t, s }))),
+);
+await pool(amountViews, async ({ k, rec, t, s }) => {
+  const px = await atlasAt(files[rec], t, rois);
+  const got = k === "pots" ? amounts.read(px, TILES.pot, "yellow") : amounts.read(px, TILES.stack, "white");
+  const m = money[(rec === "v1" && t < DEV_END) || (rec === "v2" && t < 60) ? "dev" : "val"];
+  m.n++;
+  if (got === parseAmount(s)) m.correct++;
+  else {
+    if (got === null) m.rejected++;
+    else m.wrong++;
+    problems.push(`${rec} ${t}s ${k}: ${s} -> ${got}`);
+  }
+});
+
+// 2. Grabación completa: ninguna carta aceptada puede ser ajena a la mano en curso.
+const stream = { dev: { frames: 0, accepted: 0, wrong: 0 }, val: { frames: 0, accepted: 0, wrong: 0 }, outsideHands: { frames: 0, accepted: 0 } };
+const latency: number[] = [];
+const recovered: Record<string, unknown>[] = [];
+const memory: number[] = [];
+await pool(Object.keys(files), async (rec) => {
+  const analyzer = new RecordingAnalyzer();
+  const hands = truth.hands.filter((h) => h.rec === rec);
+  for await (const { time, pixels } of storedAtlases(dirs[rec])) {
+    const start = performance.now();
+    const { readings } = analyzer.push(pixels, time);
+    latency.push(performance.now() - start);
+    if (latency.length % 500 === 0) memory.push(process.memoryUsage().heapUsed / 1048576);
+    const hand = hands.find((h) => time >= h.from && time < h.to);
+    const got = readings.map((r) => r.card);
+    if (!hand) {
+      stream.outsideHands.frames++;
+      stream.outsideHands.accepted += got.filter((c) => c !== null).length;
+      if (got.some((c) => c !== null)) problems.push(`${rec} ${time.toFixed(1)}s fuera de mano: ${names(got)}`);
+      continue;
+    }
+    const s = stream[hand.split];
+    s.frames++;
+    expected(hand, 5).forEach((want, i) => {
+      if (got[i] === null) return;
+      s.accepted++;
+      if (got[i] !== want) {
+        s.wrong++;
+        problems.push(`${rec} ${time.toFixed(1)}s ${SLOTS[i]}: ${names([want])} -> ${names([got[i]])}`);
+      }
+    });
+  }
+  // 3. Manos reconstruidas de principio a fin.
+  for (const h of hands) {
+    const found = analyzer.hands.filter((r) => r.start < h.to && r.end > h.from);
+    const r = found[0];
+    const ok = found.length === 1 && names(r.hero ?? []) === names(parseCards(h.hero)) && names(r.board) === names(parseCards(h.board)) && !r.conflicts;
+    recovered.push({
+      id: h.id, split: h.split, ok, hero: r && names(r.hero ?? []), board: r && names(r.board),
+      start: r?.start, end: r?.end, streets: r?.streets.map((e) => `${e.cards}@${e.time.toFixed(1)}`).join(" "),
+      pots: r?.pots.map((p) => p.value).join(" "),
+    });
+  }
+  const extra = analyzer.hands.filter((r) => !hands.some((h) => r.start < h.to && r.end > h.from));
+  if (extra.length) problems.push(`${rec}: ${extra.length} manos inexistentes`);
+}, 1);
+
+latency.sort((a, b) => a - b);
+const q = (p: number) => +latency[Math.floor(p * (latency.length - 1))].toFixed(2);
+recovered.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+const result = {
+  fps, still, money, stream,
+  hands: { dev: `${recovered.filter((r) => r.split === "dev" && r.ok).length}/${recovered.filter((r) => r.split === "dev").length}`, val: `${recovered.filter((r) => r.split === "val" && r.ok).length}/${recovered.filter((r) => r.split === "val").length}` },
+  latencyMs: { p50: q(0.5), p95: q(0.95), p99: q(0.99), note: "Solo análisis del mosaico, Node en servidor x86; no incluye decodificar" },
+  heapMb: { first: +memory[0]?.toFixed(0), last: +memory[memory.length - 1]?.toFixed(0), max: +Math.max(...memory).toFixed(0) },
+  recovered, problems: problems.slice(0, 80),
+};
+writeFileSync("research/bcpoker/benchmarks/recordings-results.json", JSON.stringify(result, null, 1) + "\n");
+console.log(JSON.stringify({ ...result, recovered: undefined }, null, 1));
+for (const r of recovered) console.log(Object.values(r).join(" | "));

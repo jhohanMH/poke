@@ -1,0 +1,62 @@
+{
+ "1080px": {
+  "cartas": 96,
+  "correctas": 96,
+  "rechazadas": 0,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 10,
+  "rechazados": 0,
+  "erroneos": 0
+ },
+ "900px": {
+  "cartas": 96,
+  "correctas": 94,
+  "rechazadas": 2,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 10,
+  "rechazados": 0,
+  "erroneos": 0
+ },
+ "720px": {
+  "cartas": 96,
+  "correctas": 96,
+  "rechazadas": 0,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 9,
+  "rechazados": 1,
+  "erroneos": 0
+ },
+ "540px": {
+  "cartas": 96,
+  "correctas": 96,
+  "rechazadas": 0,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 10,
+  "rechazados": 0,
+  "erroneos": 0
+ },
+ "432px": {
+  "cartas": 96,
+  "correctas": 96,
+  "rechazadas": 0,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 8,
+  "rechazados": 2,
+  "erroneos": 0
+ },
+ "360px": {
+  "cartas": 96,
+  "correctas": 96,
+  "rechazadas": 0,
+  "erroneas": 0,
+  "importes": 10,
+  "correctos": 8,
+  "rechazados": 2,
+  "erroneos": 0
+ }
+}

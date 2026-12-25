@@ -1,5 +1,9 @@
 # Especificación: análisis de grabaciones
 
+> Implementada el 25-12-2026. Resultados y desviaciones en `recordings.md`. La tabla de componentes y la de validación se conservan como registro de lo previsto.
+>
+> Desviación principal: las plantillas del cliente móvil sí se incluyen de fábrica, porque la tipografía coincidió en torneo y cash. Otro cliente necesitará las suyas.
+
 Alcance: archivos de video de manos **ya terminadas**, elegidos por el usuario y procesados en el dispositivo. Sin captura de pantalla en vivo ni perfil BCPoker en la cámara.
 
 ## Decisiones

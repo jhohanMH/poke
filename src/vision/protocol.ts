@@ -1,28 +1,9 @@
-import type { Card, SlotId } from "@/shared/cards";
+import type { HandRecord } from "./hand-tracker";
 
-/** Rectángulo normalizado (0..1) respecto al fotograma de video, no a la pantalla. */
-export interface Roi {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export type RoiMap = Record<SlotId, Roi>;
-export type DeckMode = "two-color" | "four-color";
-
-export interface Detection {
-  slot: SlotId;
-  /** null = zona vacía o confianza insuficiente. */
-  card: Card | null;
-  confidence: number;
-}
-
-export type VisionRequest =
-  | { type: "configure"; rois: RoiMap; deck: DeckMode }
-  /** `frame` va en la lista de transferencia y el worker debe llamar a `close()`. */
-  | { type: "frame"; id: number; frame: ImageBitmap };
+export type VisionRequest = { type: "analyse"; id: number; file: File } | { type: "cancel" };
 
 export type VisionResponse =
   | { type: "ready" }
-  | { type: "detections"; id: number; detections: Detection[]; elapsedMs: number };
+  | { type: "progress"; id: number; time: number; duration: number; hands: HandRecord[] }
+  | { type: "done"; id: number; hands: HandRecord[]; elapsedMs: number; frames: number }
+  | { type: "error"; id: number; message: string };
