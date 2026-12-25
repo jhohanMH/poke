@@ -1,44 +1,66 @@
+import { percentiles } from "@/shared/stats";
 import { BCPOKER_MOBILE, matchesProfile } from "./profiles/bcpoker-mobile";
 import type { VisionRequest, VisionResponse } from "./protocol";
-import { readRecording, UnsupportedRecording } from "./recording";
+import { CALIBRATION_FRAMES, readRecording, UnsupportedRecording, type ReadPath, type RecordingInfo } from "./recording";
 import { RecordingAnalyzer } from "./recording-analyzer";
 
 const post = (message: VisionResponse) => self.postMessage(message);
 const SAMPLE_FPS = 10;
-let current = 0;
 
-async function analyse(id: number, file: File) {
+async function analyse(id: number, file: Blob) {
   const start = performance.now();
   const analyzer = new RecordingAnalyzer();
-  let duration = 0;
-  let frames = 0;
+  let video: RecordingInfo = { duration: 0, width: 0, height: 0, codec: null, sizeMb: 0 };
+  let path: ReadPath = "gpu";
+  const calibration: Record<ReadPath, number[]> = { gpu: [], cpu: [] };
+  const wait: number[] = [];
+  const read: number[] = [];
+  const work: number[] = [];
+  let cardsRead = 0;
+  let cardsRejected = 0;
   let reported = 0;
-  const reader = readRecording(file, BCPOKER_MOBILE.rois, SAMPLE_FPS, (info) => {
-    duration = info.duration;
+  const frames = readRecording(file, BCPOKER_MOBILE.rois, SAMPLE_FPS, (info) => {
+    video = info;
     if (!matchesProfile(info.width, info.height))
       throw new UnsupportedRecording(`Formato ${info.width}x${info.height} no compatible: se espera la app en vertical (1080x2340)`);
   });
-  for await (const { time, pixels } of reader) {
-    if (id !== current) return;
-    analyzer.push(pixels, time);
-    frames++;
-    if (performance.now() - reported > 250) {
-      reported = performance.now();
-      post({ type: "progress", id, time, duration, hands: [...analyzer.hands] });
+  for await (const frame of frames) {
+    const t = performance.now();
+    const { readings } = analyzer.push(frame.pixels, frame.time);
+    const now = performance.now();
+    work.push(now - t);
+    wait.push(frame.waitMs);
+    path = frame.path;
+    if (work.length <= 2 * CALIBRATION_FRAMES) calibration[path].push(frame.readMs);
+    else read.push(frame.readMs);
+    for (const r of readings) {
+      if (r.card !== null) cardsRead++;
+      else if (r.present) cardsRejected++;
+    }
+    if (now - reported > 250) {
+      reported = now;
+      post({
+        type: "progress", id, time: frame.time, duration: video.duration, hands: [...analyzer.hands],
+        speed: (frame.time * 1000) / (now - start), frameMs: frame.readMs + (now - t),
+      });
     }
   }
-  if (id === current) post({ type: "done", id, hands: [...analyzer.hands], elapsedMs: performance.now() - start, frames });
+  const elapsedMs = performance.now() - start;
+  post({
+    type: "done",
+    id,
+    hands: [...analyzer.hands],
+    stats: {
+      video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, path,
+      pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null },
+      waitMs: percentiles(wait), readMs: percentiles(read.length ? read : calibration[path]), analyseMs: percentiles(work),
+      cardsRead, cardsRejected,
+    },
+  });
 }
 
 self.onmessage = ({ data }: MessageEvent<VisionRequest>) => {
-  if (data.type === "cancel") {
-    current = 0;
-    return;
-  }
-  current = data.id;
-  analyse(data.id, data.file).catch((error: unknown) => {
-    if (data.id === current) post({ type: "error", id: data.id, message: error instanceof Error ? error.message : String(error) });
-  });
+  analyse(data.id, data.file).catch((error: unknown) =>
+    post({ type: "error", id: data.id, message: error instanceof Error ? error.message : String(error) }),
+  );
 };
-
-post({ type: "ready" });

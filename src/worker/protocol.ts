@@ -1,4 +1,5 @@
 import type { Card } from "@/shared/cards";
+import type { Percentiles } from "@/shared/stats";
 import type { Decision } from "@/gto/decision";
 import type { Category } from "./evaluator";
 import type { EquityOutput } from "./equity";
@@ -30,5 +31,14 @@ export interface EquityResult extends EquityOutput {
   elapsedMs: number;
 }
 
-export type EngineRequest = EquityRequest;
-export type EngineResponse = { type: "ready" } | EquityResult | { type: "error"; id: number; message: string };
+export interface EngineBenchmark {
+  /** Preparación de las tablas al arrancar el worker. */
+  tablesMs: number;
+  mc10k: Percentiles;
+  mc10k8Rivals: Percentiles;
+  exactFlop: Percentiles;
+  exactRiver: Percentiles;
+}
+
+export type EngineRequest = EquityRequest | { type: "benchmark"; id: number };
+export type EngineResponse = { type: "ready" } | EquityResult | { type: "benchmark"; id: number; result: EngineBenchmark } | { type: "error"; id: number; message: string };

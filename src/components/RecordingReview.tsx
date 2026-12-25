@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createVisionWorker } from "@/vision/client";
+import { scoreDemo } from "@/demo/scenario";
+import { loadDemo, recordVideoRun } from "@/diagnostics/full-test";
+import { reportError, update } from "@/diagnostics/store";
+import { keepAwake } from "@/diagnostics/wake-lock";
+import { AnalysisCancelled, analyseVideo, type AnalysisJob } from "@/vision/client";
 import type { AmountEvent, HandRecord } from "@/vision/hand-tracker";
-import type { VisionRequest, VisionResponse } from "@/vision/protocol";
 import { SLOTS } from "@/shared/cards";
 import { CardFace } from "./CardFace";
+import { HandPlayer } from "./HandPlayer";
 import { EMPTY_SITUATION, type Situation } from "./Trainer";
 
 type Status =
   | { kind: "idle" }
-  | { kind: "running"; time: number; duration: number }
-  | { kind: "done"; seconds: number }
+  | { kind: "running"; time: number; duration: number; speed: number }
+  | { kind: "done"; seconds: number; demo: ReturnType<typeof scoreDemo> | null }
   | { kind: "error"; message: string };
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -40,36 +44,46 @@ export function situationAt(hand: HandRecord, count: number): Situation {
 export function RecordingReview({ onStudy }: { onStudy: (s: Situation) => void }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [hands, setHands] = useState<HandRecord[]>([]);
-  const worker = useRef<Worker | null>(null);
-  const job = useRef(0);
+  const [source, setSource] = useState<string | null>(null);
+  const job = useRef<AnalysisJob | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => {
-    const vision = createVisionWorker();
-    vision.onmessage = ({ data }: MessageEvent<VisionResponse>) => {
-      if (data.type === "ready" || data.id !== job.current) return;
-      if (data.type === "error") return setStatus({ kind: "error", message: data.message });
-      setHands(data.hands);
-      setStatus(
-        data.type === "progress"
-          ? { kind: "running", time: data.time, duration: data.duration }
-          : { kind: "done", seconds: data.elapsedMs / 1000 },
-      );
-    };
-    vision.onerror = () => setStatus({ kind: "error", message: "El lector de video se detuvo. Vuelve a intentarlo." });
-    worker.current = vision;
-    return () => vision.terminate();
-  }, []);
+  useEffect(() => () => job.current?.cancel(), []);
+  // El navegador retiene el archivo mientras exista su URL.
+  useEffect(() => () => void (source && URL.revokeObjectURL(source)), [source]);
 
-  const send = (request: VisionRequest) => worker.current?.postMessage(request);
-  const start = (file: File) => {
+  const start = async (load: () => Promise<Blob>, demo: boolean) => {
     setHands([]);
-    setStatus({ kind: "running", time: 0, duration: 0 });
-    send({ type: "analyse", id: ++job.current, file });
+    setSource(null);
+    setStatus({ kind: "running", time: 0, duration: 0, speed: 0 });
+    const release = await keepAwake();
+    try {
+      const file = await load();
+      const current = analyseVideo(file, (p) => {
+        setHands(p.hands);
+        setStatus({ kind: "running", time: p.time, duration: p.duration, speed: p.speed });
+        update({ videoSpeed: p.speed, frameMs: p.frameMs });
+      });
+      job.current = current;
+      const { hands: found, stats } = await current.result;
+      const score = demo ? scoreDemo(found) : null;
+      setHands(found);
+      setSource(URL.createObjectURL(file));
+      setStatus({ kind: "done", seconds: stats.elapsedMs / 1000, demo: score });
+      recordVideoRun({ source: demo ? "demo" : "archivo", hands: found.length, conflicts: found.reduce((n, h) => n + h.conflicts, 0), stats, score });
+    } catch (error) {
+      if (error instanceof AnalysisCancelled) return setStatus({ kind: "idle" });
+      reportError("video", error);
+      setStatus({ kind: "error", message: error instanceof Error ? error.message : "No se pudo analizar el video" });
+    } finally {
+      job.current = null;
+      release();
+    }
   };
-  const cancel = () => {
-    job.current++;
-    send({ type: "cancel" });
-    setStatus({ kind: "idle" });
+  const seek = (time: number) => {
+    if (!video.current) return;
+    video.current.currentTime = time;
+    video.current.scrollIntoView({ block: "center" });
   };
 
   return (
@@ -82,36 +96,47 @@ export function RecordingReview({ onStudy }: { onStudy: (s: Situation) => void }
         {status.kind === "running" ? (
           <>
             <progress max={status.duration || 1} value={status.time} className="h-2 w-full accent-accent" aria-label="Progreso" />
-            <p className="text-sm tabular-nums">{status.duration ? `${clock(status.time)} de ${clock(status.duration)}` : "Abriendo el video"}</p>
-            <button type="button" onClick={cancel} className="h-11 rounded-lg bg-felt">Detener</button>
+            <p className="text-sm tabular-nums">
+              {status.duration ? `${clock(status.time)} de ${clock(status.duration)}, a ${amount.format(status.speed)} veces el tiempo real` : "Abriendo el video"}
+            </p>
+            <button type="button" onClick={() => job.current?.cancel()} className="h-12 rounded-lg bg-felt">Detener</button>
           </>
         ) : (
-          <label className="flex h-12 cursor-pointer items-center justify-center rounded-lg bg-accent font-semibold text-felt focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
-            Elegir video
-            <input
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) start(file);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          <>
+            <label className="flex h-12 cursor-pointer items-center justify-center rounded-lg bg-accent font-semibold text-felt focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
+              Elegir video
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void start(async () => file, false);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <button type="button" onClick={() => void start(loadDemo, true)} className="h-12 rounded-lg bg-felt">Probar con la demostración</button>
+          </>
         )}
         {status.kind === "error" && <p role="alert" className="text-sm text-warn">{status.message}</p>}
         {status.kind === "done" && (
           <p role="status" className="text-sm">
             {hands.length ? `${hands.length} ${hands.length === 1 ? "mano encontrada" : "manos encontradas"} en ${amount.format(status.seconds)} s.` : "No se encontró ninguna mano en el video."}
+            {status.demo && ` Cartas correctas: ${status.demo.cardsCorrect} de ${status.demo.cardsExpected}.`}
           </p>
         )}
       </section>
+      {source && <HandPlayer src={source} hands={hands} videoRef={video} />}
       <ol className="flex flex-col gap-3" aria-label="Manos">
         {hands.map((h) => (
           <li key={h.start} className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
             <div className="flex items-center justify-between text-sm text-muted tabular-nums">
-              <span>{clock(h.start)} a {clock(h.end)}</span>
+              {source ? (
+                <button type="button" onClick={() => seek(h.start)} className="-my-2 h-11 text-accent underline underline-offset-4">Ver desde {clock(h.start)}</button>
+              ) : (
+                <span>{clock(h.start)} a {clock(h.end)}</span>
+              )}
               {h.pots.length > 0 && <span>Bote máximo: {amount.format(Math.max(...h.pots.map((p) => p.value)))}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1">

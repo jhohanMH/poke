@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { makeCard, type Card } from "@/shared/cards";
 import { rankLabel, SUIT_COLORS, SUIT_NAMES, SUIT_SYMBOLS } from "./CardFace";
 
@@ -11,13 +11,26 @@ interface Props {
   onClose: () => void;
 }
 
+interface CloseWatcherLike {
+  onclose: (() => void) | null;
+  destroy(): void;
+}
+
 const RANK_ORDER = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 
 /** Un toque para el rango y otro para el palo. */
 export function CardPicker({ used, onPick, onClear, onClose }: Props) {
   const [rank, setRank] = useState<number | null>(null);
+  // En Android, el gesto de volver cierra el selector en vez de salir de la app.
+  useEffect(() => {
+    const Watcher = (window as { CloseWatcher?: new () => CloseWatcherLike }).CloseWatcher;
+    if (!Watcher) return;
+    const watcher = new Watcher();
+    watcher.onclose = onClose;
+    return () => watcher.destroy();
+  }, [onClose]);
   return (
-    <div role="dialog" aria-label="Elegir carta" className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md rounded-t-2xl bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_32px_rgb(0_0_0/0.5)]">
+    <div role="dialog" aria-label="Elegir carta" className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md rounded-t-2xl bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_32px_rgb(0_0_0/0.5)]">
       <div className="grid grid-cols-7 gap-2">
         {RANK_ORDER.map((r) => (
           <button

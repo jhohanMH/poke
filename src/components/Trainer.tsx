@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { reportError, samples, update } from "@/diagnostics/store";
 import { SLOTS, type Card, type SlotId } from "@/shared/cards";
 import { createEngineWorker } from "@/worker/client";
-import type { EngineRequest, EngineResponse, EquityResult } from "@/worker/protocol";
+import type { EngineResponse, EquityRequest, EquityResult } from "@/worker/protocol";
 import { CardPicker } from "./CardPicker";
 import { CardSlot } from "./CardSlot";
 import { DecisionPanel } from "./DecisionPanel";
@@ -24,7 +25,7 @@ export const EMPTY_SITUATION: Situation = {
 };
 
 /** Petición al motor, o el motivo por el que aún no se puede calcular. */
-export function toRequest({ cards, table }: Situation, id: number): EngineRequest | string | null {
+export function toRequest({ cards, table }: Situation, id: number): EquityRequest | string | null {
   const [h1, h2, ...common] = SLOTS.map((s) => cards[s]);
   if (h1 === null || h2 === null) return null;
   const board = common.filter((c): c is Card => c !== null);
@@ -52,19 +53,28 @@ export function Trainer({ situation, onChange }: { situation: Situation; onChang
   const [answer, setAnswer] = useState<EquityResult | { id: number; message: string } | null>(null);
   const worker = useRef<Worker | null>(null);
   const lastId = useRef(0);
+  const askedAt = useRef(0);
 
   useEffect(() => {
     const engine = createEngineWorker();
     engine.onmessage = ({ data }: MessageEvent<EngineResponse>) => {
       // Una respuesta que no corresponde a la última petición ya no describe la pantalla.
-      if (data.type !== "ready" && data.id === lastId.current) setAnswer(data);
+      if ((data.type !== "equity" && data.type !== "error") || data.id !== lastId.current) return;
+      setAnswer(data);
+      if (data.type === "error") return reportError("motor", data.message);
+      samples.engine.push(data.elapsedMs);
+      update({ engineMs: data.elapsedMs });
+      // Dos fotogramas: el primero pinta el resultado y el segundo confirma que ya se ve.
+      requestAnimationFrame(() => requestAnimationFrame(() => samples.decision.push(performance.now() - askedAt.current)));
     };
+    engine.onerror = (e) => reportError("motor", e.message);
     worker.current = engine;
     return () => engine.terminate();
   }, []);
 
   useEffect(() => {
     const request = toRequest(situation, ++lastId.current);
+    askedAt.current = performance.now();
     if (request && typeof request !== "string") worker.current?.postMessage(request);
   }, [situation]);
 

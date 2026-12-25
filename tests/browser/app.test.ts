@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium, devices, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { DEMO_HANDS } from "@/demo/scenario";
 import { parseCards, SLOTS } from "@/shared/cards";
 import { drawFrame, FRAME, type Scene } from "../synthetic";
 
@@ -16,6 +17,7 @@ let page: Page;
 let origin: string;
 const errors: string[] = [];
 const external: string[] = [];
+const section = (name: string) => page.getByRole("navigation").getByRole("button", { name });
 
 beforeAll(async () => {
   if (!existsSync("out/index.html")) throw new Error("Falta el build: npm run build");
@@ -32,8 +34,8 @@ beforeAll(async () => {
   });
   await new Promise<void>((ok) => server.listen(0, ok));
   origin = `http://localhost:${(server.address() as { port: number }).port}`;
-  browser = await chromium.launch();
-  page = await (await browser.newContext({ ...devices["Pixel 7"] })).newPage();
+  browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  page = await (await browser.newContext({ ...devices["Pixel 7"], acceptDownloads: true })).newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("request", (r) => !/^(blob|data):/.test(r.url()) && !r.url().startsWith(origin) && external.push(r.url()));
@@ -72,7 +74,7 @@ it("analiza un video y lleva la mano a la calculadora", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "apex-")), "mesa.webm");
   const run = spawnSync("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${FRAME.width}x${FRAME.height}`, "-r", "10", "-i", "-", "-pix_fmt", "yuv420p", "-c:v", "libvpx", "-b:v", "8M", "-deadline", "realtime", "-cpu-used", "8", file], { input: Buffer.concat(frames), maxBuffer: 1e9 });
   expect(run.stderr.toString()).toBe("");
-  await page.getByRole("button", { name: "Grabaciones" }).click();
+  await section("Grabaciones").click();
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect.poll(() => page.getByRole("status").filter({ hasText: "encontrada" }).textContent(), { timeout: 60_000 }).toMatch(/^1 mano encontrada/);
   await page.getByRole("button", { name: "Flop", exact: true }).click();
@@ -87,9 +89,45 @@ it("analiza un video y lleva la mano a la calculadora", async () => {
 it("rechaza un archivo que no es video con un mensaje claro", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "apex-")), "falso.mp4");
   writeFileSync(file, "no soy un video");
-  await page.getByRole("button", { name: "Grabaciones" }).click();
+  await section("Grabaciones").click();
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect.poll(() => page.getByRole("main").getByRole("alert").allTextContents()).toEqual(["No se pudo leer el archivo. Elige un video MP4, MOV o WebM."]);
+});
+
+it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () => {
+  await section("Diagnóstico").click();
+  await page.getByRole("switch").check();
+  await page.getByRole("button", { name: "Probar la cámara (3 s)" }).click();
+  await page.getByRole("button", { name: "Ejecutar prueba completa" }).click({ timeout: 15_000 });
+  await expect.poll(() => page.getByRole("button", { name: "Ejecutar prueba completa" }).count(), { timeout: 90_000, interval: 500 }).toBe(1);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Guardar" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^apexpoker-diagnostico-.*\.json$/);
+  const text = readFileSync(await download.path(), "utf8");
+  const report = JSON.parse(text);
+  const cards = DEMO_HANDS.reduce((n, h) => n + h.hero.length + h.board.length, 0);
+  expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards } });
+  expect(report.benchmark.exactFlop.p50).toBeGreaterThan(0);
+  expect(report.camera).toMatchObject({ ok: true, message: null });
+  expect(report.interface.fps).toBeGreaterThan(0);
+  expect(report.capabilities.features).toMatchObject({ https: true, webCodecs: true, offscreenCanvas: true, videoFrameCallback: true });
+  // El archivo analizado antes se llamaba mesa.webm: ni su nombre ni la dirección deben salir.
+  expect(text).not.toMatch(/mesa\.webm|localhost|blob:|"hero"|"board"/);
+  if (process.env.SHOW_REPORT) console.log(text);
+}, 120_000);
+
+it("reproduce la demostración junto a lo leído", async () => {
+  await section("Grabaciones").click();
+  await page.getByRole("button", { name: "Probar con la demostración" }).click();
+  await expect.poll(() => page.getByRole("status").filter({ hasText: "Cartas correctas" }).count(), { timeout: 60_000, interval: 500 }).toBe(1);
+  await page.getByRole("button", { name: /^Ver desde/ }).nth(2).click();
+  await expect.poll(() => page.getByTestId("reading").textContent()).toContain("8♥8♣");
+}, 90_000);
+
+it("se puede instalar como aplicación", async () => {
+  const cdp = await page.context().newCDPSession(page);
+  const { installabilityErrors } = (await cdp.send("Page.getInstallabilityErrors")) as { installabilityErrors: { errorId: string }[] };
+  // Las ventanas de prueba son de incógnito, donde Chrome nunca instala.
+  expect(installabilityErrors.map((e) => e.errorId).filter((e) => e !== "in-incognito")).toEqual([]);
 });
 
 it("calcula sin conexión después de la primera visita", async () => {

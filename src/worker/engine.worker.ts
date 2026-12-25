@@ -1,10 +1,11 @@
 import { analyse } from "./analyse";
-import type { EngineRequest, EngineResponse } from "./protocol";
+import { runBenchmark } from "./benchmark";
+import type { EngineRequest, EngineResponse, EquityRequest } from "./protocol";
 
 const post = (message: EngineResponse) => self.postMessage(message);
 
 // Si llegan varias peticiones mientras se calcula, solo interesa la última.
-let pending: EngineRequest | null = null;
+let pending: EquityRequest | null = null;
 
 function run() {
   const request = pending;
@@ -18,6 +19,10 @@ function run() {
 }
 
 self.onmessage = ({ data }: MessageEvent<EngineRequest>) => {
+  if (data.type === "benchmark") {
+    post({ type: "benchmark", id: data.id, result: runBenchmark() });
+    return;
+  }
   if (!pending) setTimeout(run, 0);
   pending = data;
 };

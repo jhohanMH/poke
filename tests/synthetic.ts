@@ -18,6 +18,8 @@ export interface Scene {
   stack?: string;
   noise?: number;
   felt?: [number, number, number];
+  /** Mesa ovalada sobre fondo oscuro, para la demostración. */
+  table?: boolean;
 }
 
 export const FRAME = { width: 1080, height: 2340 };
@@ -32,6 +34,17 @@ export function drawFrame(scene: Scene, seed = 1): Pixels {
     data[i + 1] = fg;
     data[i + 2] = fb;
     data[i + 3] = 255;
+  }
+  if (scene.table) {
+    const [cx, cy, rx, ry, bend] = [540, 1230, 440, 830, 420];
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        // Distancia a un rectángulo redondeado.
+        const dx = Math.max(0, Math.abs(x - cx) - rx + bend);
+        const dy = Math.max(0, Math.abs(y - cy) - ry + bend);
+        const d = Math.hypot(dx, dy) - bend;
+        if (d > 0) data.set(d < 46 ? [62, 56, 54] : [16, 17, 24], (y * width + x) * 4);
+      }
   }
   const fill = (x0: number, y0: number, w: number, h: number, rgb: number[]) => {
     for (let y = Math.max(0, Math.round(y0)); y < Math.min(height, y0 + h); y++)

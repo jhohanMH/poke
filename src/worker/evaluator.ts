@@ -143,7 +143,9 @@ function build() {
   return { slots: slots.slice(0, size), offsets, flush, categoryOf };
 }
 
+const buildStart = performance.now();
 const tables = build();
+export const TABLES_MS = performance.now() - buildStart;
 export const HASH_SLOTS = tables.slots;
 export const HASH_OFFSETS = tables.offsets;
 export const FLUSH_TABLE = tables.flush;

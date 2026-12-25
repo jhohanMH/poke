@@ -38,6 +38,10 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Motor en TypeScript,** no WASM: datos y condición para cambiar en `docs/engine.md`. Plataforma en `docs/architecture.md`.
+- **Lectura de píxeles por dos vías** (GPU y CPU): `recording.ts` prueba ambas en los primeros 24 fotogramas y sigue con la más rápida del dispositivo.
+- **Diagnóstico** (`src/diagnostics/`): el JSON exportado no lleva cartas, importes, nombres de archivo ni direcciones. `sanitise` quita dominios y parámetros, porque la URL de Vercel puede incluir un permiso de acceso.
+- **Demostración:** `src/demo/scenario.ts` es la verdad y `scripts/make-demo.mts` la dibuja. Tras cambiar una, regenerar la otra. No usa grabaciones reales.
+- **Android:** PWA instalable desde Chrome, no APK. Motivos en `docs/architecture.md`.
 - **Service worker:** guarda la versión completa generada por `scripts/precache.mjs`. Debe devolver respuestas nuevas, porque los workers leen parámetros de su URL.
 
 ## Datos
@@ -87,12 +91,14 @@ src/
 │   ├── profiles/             zonas y plantillas por cliente
 │   ├── camera.ts             pendiente
 │   └── protocol.ts, client.ts
+├── diagnostics/              medidas, capacidades, prueba completa e informe JSON
+├── demo/scenario.ts          sesión inventada y su puntuación
 ├── gto/
 │   ├── hand-index.ts         169 manos iniciales
 │   ├── range-parser.ts       "22+, A2s+, KTo+"
 │   ├── preflop-ranges.ts     push/fold y porcentajes, con fuente
 │   └── decision.ts           EV de pagar
-└── components/               calculadora, all-in o fold, grabaciones
+└── components/               calculadora, all-in o fold, grabaciones, diagnóstico
 scripts/                      resolver push/fold, plantillas, evaluación, precache
 bench/                        rendimiento y prototipo WASM
 tests/                        unitarias; browser/ usa Chromium
@@ -108,6 +114,7 @@ tests/                        unitarias; browser/ usa Chromium
 | 3b. Visión por cámara de cartas físicas | Pendiente: `camera.ts`, `CameraStage.tsx`, `RoiOverlay.tsx` |
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
-| 5b. Despliegue en Vercel | Pendiente |
+| 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
+| 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
 
 Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable.
