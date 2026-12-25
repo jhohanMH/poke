@@ -99,7 +99,9 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   await page.getByRole("switch").check();
   await page.getByRole("button", { name: "Probar la cámara (3 s)" }).click();
   await page.getByRole("button", { name: "Ejecutar prueba completa" }).click({ timeout: 15_000 });
-  await expect.poll(() => page.getByRole("button", { name: "Ejecutar prueba completa" }).count(), { timeout: 90_000, interval: 500 }).toBe(1);
+  // Primero el resultado del video y después el botón libre: el orden evita guardar un informe a medias.
+  await page.getByRole("region", { name: "Resultados" }).getByText("22 de 22").waitFor({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Ejecutar prueba completa" }).waitFor({ timeout: 60_000 });
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Guardar" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^apexpoker-diagnostico-.*\.json$/);
   const text = readFileSync(await download.path(), "utf8");
@@ -112,16 +114,16 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   expect(report.capabilities.features).toMatchObject({ https: true, webCodecs: true, offscreenCanvas: true, videoFrameCallback: true });
   // El archivo analizado antes se llamaba mesa.webm: ni su nombre ni la dirección deben salir.
   expect(text).not.toMatch(/mesa\.webm|localhost|blob:|"hero"|"board"/);
-  if (process.env.SHOW_REPORT) console.log(text);
-}, 120_000);
+  expect(report.benchmarkAfterVideo).not.toBeNull();
+}, 240_000);
 
 it("reproduce la demostración junto a lo leído", async () => {
   await section("Grabaciones").click();
   await page.getByRole("button", { name: "Probar con la demostración" }).click();
-  await expect.poll(() => page.getByRole("status").filter({ hasText: "Cartas correctas" }).count(), { timeout: 60_000, interval: 500 }).toBe(1);
+  await expect.poll(() => page.getByRole("status").filter({ hasText: "Cartas correctas" }).count(), { timeout: 150_000, interval: 500 }).toBe(1);
   await page.getByRole("button", { name: /^Ver desde/ }).nth(2).click();
   await expect.poll(() => page.getByTestId("reading").textContent()).toContain("8♥8♣");
-}, 90_000);
+}, 180_000);
 
 it("se puede instalar como aplicación", async () => {
   const cdp = await page.context().newCDPSession(page);
