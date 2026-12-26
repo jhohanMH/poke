@@ -20,14 +20,18 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 1. **Cero llamadas externas en ejecución.** Ni APIs de IA, ni analítica, ni fuentes o scripts remotos. `output: "export"` elimina el servidor y la CSP de `vercel.json` (`connect-src 'self'`) bloquea el resto. No relajar ninguna de las dos.
 2. **Visión por zonas.** 7 zonas calibrables: 2 Hero, 3 Flop, 1 Turn, 1 River. Solo se procesa la esquina superior izquierda (rango y palo) a 15 FPS: umbral adaptativo, coincidencia de plantillas y color (baraja de 2 o 4 colores).
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
-4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`. Nunca en el hilo principal.
+4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; solver, tendencias y explicaciones, en `strategy.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
 6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales.
 
 ## Decisiones de arquitectura
 
-- **Dos workers** (`vision` y `engine`): un fotograma lento no retrasa un cálculo ni al revés.
-- **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo.
+- **Tres workers** (`vision`, `engine` y `strategy`): un fotograma lento no retrasa un cálculo ni al revés, y un análisis de varios segundos no bloquea la calculadora. Para cancelar un análisis se apaga su worker.
+- **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
+- **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
+- **Estrategia:** el rival es el equilibrio local más imprecisión y tendencias en distribución de probabilidad, nunca un perfil fijo. Umbral de cambio de plan y demás supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
+- **Explicaciones:** cada frase sale de un número del análisis. Primera persona, sin tono de manual ni relleno; `tests/voice.test.ts` lo vigila.
+- **Lo que no se integra** se anota con su motivo en `docs/proposals.md`.
 - **Cámara (pendiente):** `requestVideoFrameCallback` → `createImageBitmap` → transferencia al worker. Como máximo un fotograma en vuelo.
 - **Coordenadas:** las zonas se guardan normalizadas (0..1) respecto al fotograma, no a la pantalla.
 - **Estabilidad:** una detección se publica tras varios fotogramas coincidentes. Dos zonas nunca pueden mostrar la misma carta.
@@ -54,8 +58,10 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 
 | Tramo | Límite |
 | --- | --- |
-| Lectura de un mosaico (7 cartas y 2 importes) | 15 ms |
+| Lectura de un fotograma (cartas, importes y, uno de cada dos, asientos) | 15 ms |
 | Equity, 10.000 iteraciones | 40 ms |
+| Decisión de river razonada | 1 s |
+| Decisión de turn razonada | 10 s |
 | Toque manual → decisión en pantalla | 100 ms |
 | Vista de cámara | 60 FPS |
 
@@ -64,7 +70,8 @@ La detección por cámara suma además los fotogramas de votación: a 15 FPS, ca
 ## Honestidad de los resultados
 
 - Los rangos preflop deben citar su fuente en `preflop-ranges.ts`. No inventar frecuencias ni llamarlas GTO sin un solver detrás.
-- Postflop se muestra EV frente a un rango supuesto. Eso no es GTO y la UI no debe decir que lo es.
+- Postflop se muestra EV frente a un rango supuesto, o un equilibrio aproximado de un árbol pequeño con su error. Eso no es GTO y la UI no debe decir que lo es.
+- El flop se resuelve con una muestra de cartas: su EV se desvía y siempre se enseña el margen.
 
 ## Árbol de archivos
 
@@ -79,6 +86,18 @@ src/
 │   ├── equity.ts, rng.ts     exacta o Monte Carlo
 │   ├── odds.ts               pot odds, SPR, EV
 │   └── protocol.ts, client.ts
+├── strategy/
+│   ├── strategy.worker.ts    entrada; protocol.ts y client.ts
+│   ├── analyse-spot.ts       EV por jugada, plan, bloqueadores, qué lo cambiaría
+│   ├── read-line.ts          relee la línea y estrecha los rangos
+│   ├── solver.ts, betting.ts equilibrio local (CFR con descuento) y árbol de apuestas
+│   ├── play-tree.ts          rival humano sobre el equilibrio; muestra de cartas del flop
+│   ├── policy.ts             cómo una tendencia mueve una frecuencia
+│   ├── tendencies.ts         lo que se cree del rival y su evidencia
+│   ├── voice.ts              razonamiento en primera persona y auditoría
+│   ├── session.ts            partida contra un rival que cambia
+│   ├── icm.ts, spot.ts       premios, y formato de una decisión
+│   └── matchup.ts, hand-reading.ts, texture.ts, line.ts, ranges.ts, assumptions.ts, benchmark.ts
 ├── vision/
 │   ├── vision.worker.ts      entrada del análisis de grabaciones
 │   ├── recording.ts          archivo de video → mosaicos
@@ -87,6 +106,9 @@ src/
 │   ├── amount-reader.ts      bote y stack
 │   ├── stabilizer.ts         votación temporal
 │   ├── hand-tracker.ts       lecturas → manos
+│   ├── seats.ts              fichas, botón, dorsos, etiqueta y cartas de cada asiento
+│   ├── table-line.ts         cambios de cada asiento → acciones, puestos y ganador
+│   ├── decisions.ts          decisiones propias listas para analizar
 │   ├── recording-analyzer.ts une todo lo anterior
 │   ├── profiles/             zonas y plantillas por cliente
 │   ├── camera.ts             pendiente
@@ -97,29 +119,32 @@ src/
 │   ├── hand-index.ts         169 manos iniciales
 │   ├── range-parser.ts       "22+, A2s+, KTo+"
 │   ├── preflop-ranges.ts     push/fold y porcentajes, con fuente
+│   ├── table-push-fold.ts    all-in o fold de 2 a 9 jugadores con ante y premios
 │   └── decision.ts           EV de pagar
-└── components/               calculadora, all-in o fold, grabaciones, diagnóstico
-scripts/                      resolver push/fold, plantillas, evaluación, precache
-bench/                        rendimiento y prototipo WASM
+└── components/               calculadora, all-in o fold, grabaciones, diagnóstico; strategy/ análisis y rival
+scripts/                      resolver push/fold, plantillas, evaluación, precache, HTML portátil
+bench/                        rendimiento del motor y del solver, y prototipo WASM
 tests/                        unitarias; browser/ usa Chromium
 ```
 
-## Estado (25-12-2026)
+## Estado (26-12-2026)
 
 | Fase | Estado |
 | --- | --- |
 | 1. Esqueleto | Hecha |
 | 2. Motor | Hecha; falta medir en Android |
-| 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340 |
+| 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340, con asientos y acciones |
 | 3b. Visión por cámara de cartas físicas | Pendiente: `camera.ts`, `CameraStage.tsx`, `RoiOverlay.tsx` |
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
 | 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
+| 7. Razonamiento estratégico | Hecho mano a mano: river y turn con todas las cartas, flop por muestra; falta medir en Android |
 
-Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable.
+Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable, botes de tres o más después del flop.
 
 ## Entrenamiento de decisiones y revisión
+- «Contra un rival» y «Jugada completa» usan `src/strategy/`; las 24 decisiones siguen en `src/coach/` con su cálculo exacto por rango.
 - La sección Entrenar alterna dos supuestos por mano. En la repetición se puede mezclar el orden. Los ejemplos de `src/coach/spots.ts` son inventados. Ante un all-in se compara pagar con retirarse. Tras un check en el river se compara pasar detrás con dos tamaños frente a un rival que solo paga o se retira.
 - El motor evalúa los rangos condicionados a las cartas visibles en un worker. Los valores son medias de fichas para las hipótesis del ejercicio. No modelan comisión, ICM ni subidas posteriores.
 - Al importar una grabación se exige confirmar los supuestos antes de mostrar EV. Ningún precio posterior se usa para rellenar un dato ausente. El stack observado es el propio.

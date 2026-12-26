@@ -135,7 +135,10 @@ export function drawFrame(scene: Scene, seed = 1): Pixels {
       seat.shown.forEach((c, n) => drawCard(c, x + (n ? 3.5 : -82), y - 163, k, false));
     } else {
       fill(x - 60, y - 168, 120, 120, [92, 70, 110]);
-      if (seat.holding) fill(x + 66 * inward - 28, y - 95, 56, 66, [244, 252, 214]);
+      if (seat.holding) {
+        fill(x + 66 * inward - 28, y - 95, 56, 66, [244, 250, 240]);
+        for (let i = 0; i < 6; i++) fill(x + 66 * inward - 26, y - 92 + 11 * i, 52, 5, [170, 204, 48]);
+      }
     }
     if (seat.label) fill(x - 60, y - 242, 120, 50, seat.label === "green" ? [24, 170, 84] : [222, 48, 52]);
     if (seat.dealer) button(x + 108 * inward, y);

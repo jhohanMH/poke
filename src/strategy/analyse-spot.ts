@@ -202,7 +202,7 @@ export function analyseSpot(
   };
 
   // Cada versión compatible con el historial pesa según lo bien que explica también esta mano.
-  const tilts = versions(beliefs, effort.versions);
+  const tilts = versions(beliefs, effort.versions[street as 3 | 4 | 5]);
   const { table, weights } = blank(moves.length, tilts.length);
   const detail = moves.map((): Response[] => []);
   const samples = moves.map(() => new Float64Array(stages.length));
@@ -230,7 +230,7 @@ export function analyseSpot(
   // Lo mismo contra alguien de quien no se sabe nada, para separar lo aprendido de lo supuesto.
   let blind = { table, weights };
   if (beliefs.seen.length) {
-    const others = versions(stranger(), Math.ceil(effort.versions / 2));
+    const others = versions(stranger(), Math.ceil(tilts.length / 2));
     blind = blank(moves.length, others.length);
     others.forEach((tilt, t) => {
       const ranges = under(tilt);
@@ -300,6 +300,8 @@ export function analyseSpot(
     };
   });
 
+  /** Lo que vale una ficha alrededor de este punto, en la unidad en que se mide el EV. */
+  const scale = utility === CHIPS ? 1 : (utility(pot / 2) - utility(-pot / 2)) / pot;
   const lastBet = [...reading.past, ...stage.decisions].at(-1);
   const facing = toCall > 0 && lastBet ? lastBet : null;
   const conduct = (key: TrendKey, tilt: Tilt, pick: number) => frequencyOf(key, tilt, { facing, trees: trees[0], pick, from, his, start: () => under(tilt)[0].reach });
@@ -308,7 +310,7 @@ export function analyseSpot(
     // Tras una acción que casi nadie haría no se construyen planes finos.
     rare: reading.readings.some((r) => !r.mine && r.share < ASSUMPTIONS.rare),
     enough: beliefs.seen.length >= ASSUMPTIONS.minEvidence,
-    blind, pot, scale: utility === CHIPS ? 1 : (utility(pot / 2) - utility(-pot / 2)) / pot,
+    blind, pot, scale,
   });
   const runouts = new Runouts(board, hands, street === 3 ? 6 : 1);
   const both = [runouts.equity(0, stage.reach[1]), runouts.equity(1, stage.reach[0])];
@@ -316,11 +318,11 @@ export function analyseSpot(
   const own = stage.reach[seat];
   /** Error típico de una media sobre pocas muestras de cartas. */
   const standardError = (s: Float64Array) => {
-    if (s.length < 2) return 0;
+    if (s.length < 2) return street === 3 ? ASSUMPTIONS.loneSample * pot * scale : 0;
     const avg = s.reduce((a, x) => a + x, 0) / s.length;
     return Math.sqrt(s.reduce((a, x) => a + (x - avg) ** 2, 0) / (s.length - 1) / s.length) / evidence;
   };
-  const slack = (reading.stats[reading.stats.length - 1].exploitability ?? 0) * stage.pot;
+  const slack = (reading.stats[reading.stats.length - 1].exploitability ?? 0) * stage.pot * scale;
   plan.gapError = standardError(samples[plan.pick].map((x, v) => x - samples[plan.runnerUp][v])) + slack;
   const hand = readHand(hero, board);
   const top = Math.max(...from);
@@ -403,7 +405,7 @@ export function analyseSpot(
     const today = evaluate(mean);
     const settled = today.map((x, m) => m !== plan.pick && x > today[plan.pick]);
     const strongest = (evs: readonly number[]) => evs.reduce((b, x, m) => (settled[m] || x <= evs[b] ? b : m), plan.pick);
-    const margin = 0.005 * pot * (input.tournament ? (utility(pot / 2) - utility(-pot / 2)) / pot : 1);
+    const margin = 0.005 * pot * scale;
     for (const key of ["fold", "raise", "bluff", "value"] as const) {
       let found: Flip | null = null;
       // Primero hacia el lado más cercano: se prueban pasos iguales en ambos sentidos.

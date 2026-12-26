@@ -48,6 +48,24 @@ Hashes completos y verdad de referencia en `evidence/recordings.json`. Revisión
 | Tamaños en BB preflop y en fracción del bote después | v1 2:00, 2:45 |
 | "Código de imparcialidad" al empezar la mano | v1 7:35 |
 
+### Asientos (observados)
+
+Medidas en píxeles de 1080x2340, respecto al centro de la placa de fichas.
+
+| Elemento | Dónde |
+| --- | --- |
+| Placa de fichas, 160x48, mismo tipo de letra en todos los asientos | Columnas x=94 y x=987; arriba, 540,535; la mía, 540,2009 |
+| Filas en mesa de 8 | y = 761, 1148, 1534 |
+| Filas en mesa de 6 | y = 802, 1534 |
+| Botón «D» amarillo | A 108 hacia el centro de la mesa; el mío, a la izquierda |
+| Dorsos: papel claro con dibujo verde lima | A 66 hacia el centro y 63 por encima. Desaparecen al retirarse |
+| Etiqueta de acción | 217 por encima: verde (pasar, igualar) o roja (apostar, subir) |
+| Cartas enseñadas, 78x110 | Dos, sobre el retrato; se oscurece la que no juega |
+| Orden de actuación | Sentido de las agujas del reloj en pantalla |
+| Fichas de 10.000 o más | Redondeadas a 10 (`12.01K`) |
+
+El color de los dorsos cambia según quién reduzca la imagen: FFmpeg los deja crema y Chromium casi blancos. Por eso se exigen papel y verde lima por separado.
+
 **Deducido, no observado:** que la posición fija se mantenga en móviles con otra proporción.
 
 ## Riesgos de lectura y respuesta
@@ -60,6 +78,10 @@ Hashes completos y verdad de referencia en `evidence/recordings.json`. Revisión
 | Texto tapado o cortado | Se rechaza el importe |
 | Cortina o ventana encima | La mano se retoma si vuelve en 20 s con las mismas cartas |
 | Ventana final con cartas | Está fuera de las zonas de lectura |
+| Emoji o aviso sobre un asiento | Las cartas de un rival solo cuentan como retiradas si no vuelven a verse |
+| Etiqueta de «pasar» no vista | Se deduce del orden de turnos |
+| Importe redondeado | Se ajusta con el bote cuando este es exacto |
+| Algo no cuadra | Se anota el problema y no se ofrece analizar la mano |
 
 ## Contraste con la investigación en Internet
 
@@ -91,6 +113,20 @@ Las 21 lecturas sueltas erróneas son el flop apilado; el estabilizador las elim
 
 Con las manos reservadas y el video reducido hasta 360 px de ancho no hubo ninguna carta ni importe erróneo, solo rechazos (`benchmarks/robustness-results.json`).
 
+### Mesa y acciones
+
+De las 14 manos, las 13 en las que se ve el reparto. Rejilla y reglas ajustadas con las de desarrollo.
+
+| Medida | Desarrollo | Reservadas |
+| --- | --- | --- |
+| Manos con toda la línea exacta | 7/7 | 6/6 |
+| Botón | 7/7 | 6/6 |
+| Acciones (quién, qué y cuánto) | 66/66 | 75/75 |
+| Pares de cartas enseñadas | 14/14 | 6/6 |
+| Ganadores | 9/9 | 5/6; el que falta lo tapa la ventana de eliminación |
+
+De las 141 acciones, 13 son «pasar» deducidos por el turno. La posición de las cartas enseñadas a la derecha se corrigió 2 píxeles midiendo fotogramas de desarrollo, después de ver un fallo en una mano reservada. Las acciones se anotaron a ojo con la salida del lector delante, no a ciegas como las cartas.
+
 **Cautelas:** un solo dispositivo y 14 manos; varios fotogramas muestran la misma carta, así que las muestras no son independientes. El límite temporal de una mano reservada se corrigió de 574,0 a 574,5 s tras comprobar en la imagen que la anotación era imprecisa.
 
 ## Repetir la evaluación
@@ -98,7 +134,9 @@ Con las manos reservadas y el video reducido hasta 360 px de ancho no hubo ningu
 ```
 npx tsx scripts/extract-atlas.mts v1.mp4 mosaicos1   # una sola vez, unos 2 min
 npx tsx scripts/extract-atlas.mts v2.mp4 mosaicos2
-npx tsx scripts/evaluate-recordings.mts v1.mp4 v2.mp4 mosaicos1 mosaicos2
+npx tsx scripts/extract-atlas.mts v1.mp4 asientos1 5 49 asientos
+npx tsx scripts/extract-atlas.mts v2.mp4 asientos2 5 25 asientos
+npx tsx scripts/evaluate-recordings.mts v1.mp4 v2.mp4 mosaicos1 mosaicos2 asientos1 asientos2
 npx tsx scripts/robustness.mts v1.mp4 v2.mp4
 ```
 

@@ -28,6 +28,8 @@ export const ASSUMPTIONS = {
    * jugada mía que el equilibrio usa menos que esto se considera ajena a él.
    */
   rare: 0.05,
+  /** Error que se supone en el flop, en fracción del bote, cuando solo dio tiempo a una muestra de cartas. */
+  loneSample: 0.15,
   /** Diferencias de EV menores que esta fracción del bote se tratan como empate. */
   tie: 0.015,
 } as const;

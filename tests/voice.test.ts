@@ -13,7 +13,7 @@ import { readHand } from "@/strategy/hand-reading";
 
 const two = (t: string) => parseCards(t) as [Card, Card];
 const move = (kind: Move["kind"], to = 0): Move => ({ kind, to, allIn: false });
-const LIGHT = { ...EFFORT, sample: [3, 2] as const, variants: 1, iterations: { 3: 12, 4: 20, 5: 100 }, past: { 3: 10, 4: 12, 5: 50 }, versions: 16 };
+const LIGHT = { ...EFFORT, sample: [3, 2] as const, variants: 1, iterations: { 3: 12, 4: 20, 5: 100 }, past: { 3: 10, 4: 12, 5: 50 }, versions: { 3: 16, 4: 16, 5: 16 } };
 const base: SpotInput = {
   hero: two("Kd Ts"), seat: 1, board: parseCards("Kh 9d 4s 7c 2h"), from: 5,
   ranges: [rangeWeights({ kind: "band", from: 0.03, to: 0.35 }), rangeWeights({ kind: "band", from: 0, to: 0.3 })],
@@ -95,7 +95,7 @@ describe("escribir la línea paso a paso", () => {
 });
 
 describe("partida contra un rival", () => {
-  const QUICK = { ...LIGHT, iterations: { 3: 12, 4: 12, 5: 40 }, past: { 3: 10, 4: 8, 5: 25 }, versions: 6 };
+  const QUICK = { ...LIGHT, iterations: { 3: 12, 4: 12, 5: 40 }, past: { 3: 10, 4: 8, 5: 25 }, versions: { 3: 6, 4: 6, 5: 6 } };
   const playOut = (seed: number, hands: number) => {
     const s = new Session(seed, QUICK);
     const seen: string[] = [];

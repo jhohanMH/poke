@@ -24,6 +24,7 @@ type Status =
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const amount = new Intl.NumberFormat("es", { maximumFractionDigits: 2 });
 const STREETS: Record<number, string> = { 0: "Preflop", 3: "Flop", 4: "Turn", 5: "River" };
+const PLAYED = { check: "pasaste", call: "pagaste", bet: "apostaste", raise: "subiste", fold: "te retiraste" } as const;
 
 /** Lo visible al empezar una calle. Lo que hay que pagar no se lee: lo escribe el usuario. */
 export function situationAt(hand: HandRecord, count: number): Situation {
@@ -55,22 +56,22 @@ function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: Hand
   if (!t) return null;
   const say = (n: number) => amount.format(n);
   const decisions = decisionsOf(hand, earlier);
-  const name = (seat: number) => (seat === HERO ? "tú" : placeName(t, seat).toLowerCase());
   return (
     <div className="flex flex-col gap-2 text-sm leading-relaxed" data-testid="hand-line">
-      {t.players.some((p) => p.seat === HERO) && <p className="text-muted">Tu puesto: {placeName(t, HERO).toLowerCase()}. {t.blind > 0 && <>Ciega grande {say(t.blind)}{t.ante > 0 && <>, ante {say(t.ante)}</>}.</>}</p>}
+      {t.players.some((p) => p.seat === HERO) && <p className="text-muted">Tu puesto: {placeName(t, HERO).replace(/^[BC](?=[a-z])/, (c) => c.toLowerCase())}. {t.blind > 0 && <>Ciega grande {say(t.blind)}{t.ante > 0 && <>, ante {say(t.ante)}</>}.</>}</p>}
       {[0, 3, 4, 5].map((street) => {
         const actions = t.actions.filter((a) => a.street === street);
         const pot = t.streets.find((s) => s.street === street)?.pot;
         return actions.length > 0 && <p key={street}><b className="font-semibold">{STREETS[street]}</b>{pot ? ` (bote ${say(pot)})` : ""}: {actions.map((a) => actionPhrase(t, a, say)).join(", ")}.</p>;
       })}
       {t.shown.length > 0 && <p className="flex flex-wrap items-center gap-2">{t.shown.map((s) => <span key={s.seat} className="flex items-center gap-1">{placeName(t, s.seat)}: {s.cards.map((c) => <CardFace key={c} card={c} small />)}</span>)}</p>}
-      {t.winners.length > 0 && <p className="text-muted">{t.winners.map((w) => `${name(w.seat).replace(/^./, (c) => c.toUpperCase())} ${w.seat === HERO ? "te llevas" : "se lleva"} ${say(w.amount)}`).join(". ")}.</p>}
+      {t.winners.length > 0 && <p className="text-muted">{t.winners.map((w) => `${w.seat === HERO ? "Te llevas" : `${placeName(t, w.seat)} se lleva`} ${say(w.amount)}`).join(". ")}.</p>}
       {t.problems.length > 0 && <p className="text-warn">{t.problems.join(". ")}. Compruébalo en el video.</p>}
       {typeof decisions === "string" ? hand.hero && !t.problems.length && <p className="text-xs text-muted">{decisions}</p> : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-full text-xs text-muted">Pensar una de tus decisiones:</span>
           {decisions.map((d, i) => (
-            <button key={i} type="button" onClick={() => onDecide(d)} className="min-h-11 rounded-lg bg-accent px-4 font-semibold text-felt">Pensar mi {STREETS[d.street].toLowerCase()}{decisions.filter((x) => x.street === d.street).length > 1 ? ` (${decisions.slice(0, i + 1).filter((x) => x.street === d.street).length})` : ""}</button>
+            <button key={i} type="button" onClick={() => onDecide(d)} className="min-h-11 rounded-lg bg-accent px-3 font-semibold text-felt">{STREETS[d.street]}: {PLAYED[d.played.kind]}</button>
           ))}
         </div>
       )}

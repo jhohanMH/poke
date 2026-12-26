@@ -37,12 +37,12 @@ export interface SeatReading {
   shown: [Card, Card] | null;
 }
 
-/** Parte de los píxeles de un rectángulo que cumple una condición. */
+/** Parte de los píxeles de un rectángulo que cumple una condición. Basta mirar uno de cada cuatro. */
 function share(px: Pixels, x: number, y: number, w: number, h: number, test: (r: number, g: number, b: number) => boolean): number {
   let n = 0;
   let hit = 0;
-  for (let j = Math.max(0, Math.round(y)); j < Math.min(px.height, y + h); j++)
-    for (let i = Math.max(0, Math.round(x)), p = (j * px.width + i) * 4; i < Math.min(px.width, x + w); i++, p += 4) {
+  for (let j = Math.max(0, Math.round(y)); j < Math.min(px.height, y + h); j += 2)
+    for (let i = Math.max(0, Math.round(x)), p = (j * px.width + i) * 4; i < Math.min(px.width, x + w); i += 2, p += 8) {
       n++;
       if (test(px.data[p], px.data[p + 1], px.data[p + 2])) hit++;
     }
@@ -50,8 +50,12 @@ function share(px: Pixels, x: number, y: number, w: number, h: number, test: (r:
 }
 
 const YELLOW = (r: number, g: number, b: number) => r > 170 && g > 150 && b < 0.45 * g;
-/** Papel crema de los dorsos: claro, algo verdoso y nunca neutro del todo. */
-const BACK = (r: number, g: number, b: number) => g > 205 && r > 175 && g >= r - 4 && g - b > 12;
+/**
+ * Un dorso es papel claro con un dibujo verde lima. Según cómo reduzca la imagen cada navegador, el
+ * papel queda blanco o crema, así que se exigen los dos componentes y no un color medio.
+ */
+const LIGHT = (r: number, g: number, b: number) => Math.min(r, g, b) > 175;
+const LIME = (r: number, g: number, b: number) => g > 140 && r > 0.55 * g && r <= g + 6 && b < 0.66 * g;
 const PAPER = (r: number, g: number, b: number) => Math.min(r, g, b) > 205 && Math.max(r, g, b) - Math.min(r, g, b) < 14;
 /** Las cartas que no entran en la jugada ganadora se oscurecen al enseñarlas. */
 const GREY = (r: number, g: number, b: number) => Math.min(r, g, b) > 110 && Math.max(r, g, b) - Math.min(r, g, b) < 14;
@@ -61,11 +65,11 @@ const RED = (r: number, g: number, b: number) => r > 170 && r > 2.3 * g && r > 2
 const blank = (width: number, height: number): Pixels => ({ data: new Uint8ClampedArray(width * height * 4), width, height });
 const card = blank(CARD_TILE.width, CARD_TILE.height);
 /** Tamaño de la placa de fichas en la grabación con la que se aprendieron los números. */
-export const plateBuffer = blank(160, 48);
+const plateBuffer = blank(160, 48);
 const whole = ({ width, height }: Pixels): Tile => ({ x: 0, y: 0, width, height });
 
 /** Recorta un rectángulo del mosaico y lo amplía con interpolación hasta llenar `out`. */
-export function enlarge(px: Pixels, x: number, y: number, w: number, h: number, out: Pixels): Pixels {
+function enlarge(px: Pixels, x: number, y: number, w: number, h: number, out: Pixels): Pixels {
   const sx = w / out.width;
   const sy = h / out.height;
   for (let j = 0, p = 0; j < out.height; j++) {
@@ -86,8 +90,15 @@ export function enlarge(px: Pixels, x: number, y: number, w: number, h: number, 
   return out;
 }
 
+/** Píxeles de texto que pueden cambiar por la compresión del video sin que cambie el importe. */
+const FLICKER = 4;
+
 /** Lee un asiento. Las distancias son respecto al centro de su placa, en píxeles de referencia. */
 export class SeatReader {
+  /** Texto con el que se leyó cada placa por última vez: casi siempre sigue igual. */
+  private readonly known = new Map<SeatSpot, { text: Uint8Array; value: number | null }>();
+  private text = new Uint8Array(0);
+
   constructor(
     private readonly strips: SeatStrips,
     private readonly frame: { width: number; height: number },
@@ -98,7 +109,26 @@ export class SeatReader {
   /** ¿Tengo yo el botón? Mis cartas y mis fichas se leen en el mosaico principal. */
   heroDeals(px: Pixels): boolean {
     const { x, y, width, height } = this.strips.tiles.button;
-    return share(px, x + width * 0.2, y + height * 0.2, width * 0.6, height * 0.6, YELLOW) > 0.45;
+    return share(px, x + width * 0.2, y + height * 0.2, width * 0.6, height * 0.6, YELLOW) > 0.3;
+  }
+
+  private stack(px: Pixels, spot: SeatSpot, cx: number, cy: number, k: number): number | null {
+    const [x0, y0, w, h] = [Math.round(cx - 80 * k), Math.round(cy - 24 * k), Math.round(160 * k), Math.round(48 * k)];
+    if (this.text.length !== w * h) this.text = new Uint8Array(w * h);
+    const { text } = this;
+    const last = this.known.get(spot);
+    let changed = 0;
+    let ink = 0;
+    for (let y = 0, i = 0; y < h; y++)
+      for (let x = 0, p = ((y0 + y) * px.width + x0) * 4; x < w; x++, i++, p += 4) {
+        text[i] = px.data[p] > 150 && px.data[p + 1] > 150 && px.data[p + 2] > 150 ? 1 : 0;
+        ink += text[i];
+        if (last && text[i] !== last.text[i]) changed++;
+      }
+    if (last && changed <= FLICKER) return last.value;
+    const value = ink < 20 ? null : this.amounts.read(enlarge(px, cx - 80 * k, cy - 24 * k, 160 * k, 48 * k, plateBuffer), whole(plateBuffer), "white");
+    this.known.set(spot, { text: text.slice(), value });
+    return value;
   }
 
   read(px: Pixels, spot: SeatSpot): SeatReading {
@@ -121,10 +151,12 @@ export class SeatReader {
       const [a, b] = [one(-43), one(42.5)];
       if (a !== null && b !== null && a !== b) shown = [a, b];
     }
+    const light = near(66 * spot.inward, -63, 44, 44, LIGHT);
+    const lime = near(66 * spot.inward, -63, 44, 44, LIME);
     return {
-      stack: this.amounts.read(enlarge(px, cx - 80 * k, cy - 24 * k, 160 * k, 48 * k, plateBuffer), whole(plateBuffer), "white"),
-      holding: !paper && !shown && near(66 * spot.inward, -63, 44, 44, BACK) > 0.4,
-      dealer: near(108 * spot.inward, 0, 30, 30, YELLOW) > 0.45,
+      stack: this.stack(px, spot, cx, cy, k),
+      holding: !paper && !shown && light > 0.3 && lime > 0.2 && light + lime > 0.7,
+      dealer: near(108 * spot.inward, 0, 30, 30, YELLOW) > 0.3,
       label: near(0, -217, 90, 34, GREEN) > 0.35 ? "green" : near(0, -217, 90, 34, RED) > 0.35 ? "red" : null,
       shown,
     };

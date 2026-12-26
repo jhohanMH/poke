@@ -47,18 +47,21 @@ export interface Effort {
   iterations: Readonly<Record<3 | 4 | 5, number>>;
   /** Para calles ya jugadas basta menos precisión. */
   past: Readonly<Record<3 | 4 | 5, number>>;
-  versions: number;
-  /** Tiempo máximo por solución en un móvil lento. Si se agota, se usa lo resuelto y se informa su error. */
+  /** Versiones del rival que se comparan. */
+  versions: Readonly<Record<3 | 4 | 5, number>>;
+  /**
+   * Tiempo por calle, en ms. En un móvil lento se prefieren menos muestras bien resueltas a muchas a
+   * medias; solo si una sola lo dobla se corta, y el error medido lo refleja.
+   */
   patience: number;
 }
 export const EFFORT: Effort = {
   sample: [6, 4], variants: 3,
   iterations: { 3: 30, 4: 45, 5: 150 },
   past: { 3: 25, 4: 25, 5: 100 },
-  versions: 32,
-  patience: 12_000,
+  versions: { 3: 16, 4: 32, 5: 32 },
+  patience: 20_000,
 };
-const FEWEST = 12;
 
 export type Progress = (step: { label: "leer" | "resolver" | "comparar"; street: number; done: number }) => void;
 
@@ -221,7 +224,9 @@ export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, { progres
         };
       };
       let done = iterations;
-      const models = Array.from({ length: variants }, (_, v) => {
+      const models: HumanModel[] = [];
+      for (let v = 0; v < variants; v++) {
+        const start = performance.now();
         const solver = new Solver({
           board: cards, hands, pot, stack, menus, observed: line[s], focus: fine ? MENUS[street].focus : undefined,
           deal: street === 3 ? (b) => {
@@ -229,18 +234,20 @@ export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, { progres
             return { cards: g.map((x) => x.sample), count: g.map((x) => x.cards.length) };
           } : undefined,
         });
-        const start = performance.now();
         for (let i = 0; i < iterations; i++) {
           solver.step();
           if (i % 5 === 4) progress?.({ label: last ? "resolver" : "leer", street, done: (v + (i + 1) / iterations) / variants });
-          if (i + 1 >= FEWEST && performance.now() - start > effort.patience / variants) {
+          if (performance.now() - start > 2 * effort.patience && i + 1 < iterations) {
             done = Math.min(done, i + 1);
             break;
           }
         }
-        return new HumanModel(solver);
-      });
-      solved = { models, fine, stats: { street, iterations: done, exploitability: fine ? models[0].solver.exploitability() : null, sampled: street === 3, variants, ms: performance.now() - began } };
+        models.push(new HumanModel(solver));
+        const now = performance.now();
+        // Otra muestra más solo si cabe entera en el tiempo que queda.
+        if (now - began + (now - start) > effort.patience) break;
+      }
+      solved = { models, fine, stats: { street, iterations: done, exploitability: fine ? models[0].solver.exploitability() : null, sampled: street === 3, variants: models.length, ms: performance.now() - began } };
       if (memory) {
         // Los árboles de turn y flop ocupan decenas de megas: solo se guardan los de esta mano.
         while (memory.size >= 3) memory.delete(memory.keys().next().value!);

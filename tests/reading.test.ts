@@ -23,7 +23,7 @@ const band = (from: number, to: number) => {
   const low = topRange(from);
   return expandClasses(topRange(to).map((x, i) => x - low[i]));
 };
-const LIGHT = { ...EFFORT, sample: [3, 2] as const, variants: 1, iterations: { 3: 12, 4: 25, 5: 120 }, past: { 3: 10, 4: 15, 5: 60 }, versions: 16 };
+const LIGHT = { ...EFFORT, sample: [3, 2] as const, variants: 1, iterations: { 3: 12, 4: 25, 5: 120 }, past: { 3: 10, 4: 15, 5: 60 }, versions: { 3: 16, 4: 16, 5: 16 } };
 
 describe("lectura de una mano en la mesa", () => {
   it.each([

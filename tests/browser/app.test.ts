@@ -117,7 +117,7 @@ it("reproduce la demostración junto a lo leído", async () => {
   const line = await page.getByTestId("hand-line").first().textContent();
   expect(line).toContain("Tu puesto: botón. Ciega grande 300.");
   expect(line).toMatch(/River \(bote 3\.?450\): Ciega grande apuesta 2\.?300, tú pagas 2\.?300/);
-  await page.getByRole("button", { name: "Pensar mi river" }).click();
+  await page.getByRole("button", { name: "River: pagaste" }).click();
   await page.getByRole("button", { name: "Pensar la jugada" }).click();
   await page.getByTestId("versus").waitFor({ timeout: 90_000 });
   expect(await page.getByTestId("reasoning").filter({ visible: true }).textContent()).toContain("Pongo 7,7 para un bote que se queda en 26,8");

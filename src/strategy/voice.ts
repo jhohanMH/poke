@@ -226,9 +226,17 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
     const bluffs = a.bluffs === null ? "" : ` De lo que apuesta aquí, ${outOf(a.bluffs)} no son por valor.`;
     const price = `Pongo ${num(toCall)} para un bote que se queda en ${num(pot + toCall)}: me basta con ganar ${outOf(a.neededChips ?? a.needed)}`;
     const mine = `${Math.round(100 * a.equity)}${river ? "" : " si se viera hasta el final"}`;
-    if (prize && a.neededChips !== null && a.needed - a.neededChips > 0.015) out.push(`${price} si solo contasen las fichas. Con los premios en juego necesito ${Math.round(100 * a.needed)}, porque perderlas me cuesta más de lo que me da ganarlas. Calculo ${mine}.${bluffs}`);
-    else out.push(`${price}, y calculo ${mine}.${bluffs}`);
-  } else if (a.behind / pot < 1.5 && !river) out.push(`Quedan ${num(a.behind)} ${unit} detrás para un bote de ${num(pot)}: ${say("cualquier apuesta seria ya nos compromete a los dos", "si empiezo a apostar, acabamos metiendo todo")}.`);
+    // Pagar antes del river deja mano por jugar, y quién hable primero cambia lo que vale.
+    const later = river || a.behind <= toCall ? "" : a.seat === 0 ? " Y si pago, en la próxima carta vuelvo a hablar primero." : " Si pago, en la próxima carta hablo después de él, que ayuda.";
+    if (prize && a.neededChips !== null && a.needed - a.neededChips > 0.015) out.push(`${price} si solo contasen las fichas. Con los premios en juego necesito ${Math.round(100 * a.needed)}, porque perderlas me cuesta más de lo que me da ganarlas. Calculo ${mine}.${bluffs}${later}`);
+    else out.push(`${price}, y calculo ${mine}.${bluffs}${later}`);
+  } else out.push([
+    a.seat === 0 ? say("Hablo primero: si paso, decide él.", "Me toca hablar primero, sin saber qué quiere hacer.")
+      : river ? say("Hablo el último: si paso, se enseñan las cartas.", "Cierro yo la mano: pasar es verlas ya.")
+      : say("Hablo el último: si paso, veo la siguiente gratis.", "Tengo la última palabra, así que pasar me regala una carta."),
+    river ? "" : a.behind / pot < 1.5 ? `Quedan ${num(a.behind)} ${unit} detrás para un bote de ${num(pot)}: ${say("cualquier apuesta seria ya nos compromete a los dos", "si empiezo a apostar, acabamos metiendo todo")}.`
+      : a.behind / pot > 6 ? `Quedan ${num(a.behind / pot)} botes detrás: ${say("hay mucho por ganar si ligo y mucho por perder si me enamoro de una pareja", "sitio de sobra para que esto se ponga caro")}.` : "",
+  ].filter(Boolean).join(" "));
 
   const edge = nutText(a, pick);
   const block = blockerText(a, hero, money);
@@ -249,7 +257,7 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
     if (gain > ASSUMPTIONS.tie * pot * (prize ? purse! / 1000 : 1)) out.push(tempted(a, { say, name, ev, gain }));
   }
   const gap = Math.abs(plan.gap);
-  if (plan.best === plan.pick && other !== pick && gap < Math.max(plan.gapError, prize ? 0 : 0.01 * pot)) out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${money(gap)} de diferencia${gap < plan.gapError ? ", menos de lo que pueden fallar mis cuentas" : ""}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
+  if (plan.best === plan.pick && other !== pick && gap < Math.max(plan.gapError, prize ? 0 : 0.01 * pot)) out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${!prize && gap < 0.05 ? `menos de ${money(0.1)}` : money(gap)} de diferencia${gap < plan.gapError ? ", y mis cuentas pueden fallar por más" : ""}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
 
   const flips = a.flips.filter(visible);
   const range = rangeText(a, name);

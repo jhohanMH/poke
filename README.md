@@ -1,6 +1,13 @@
 # ApexPoker Vision
 
-Entrena con 24 decisiones de Hold’em, repasa tus errores por coste en fichas y analiza grabaciones terminadas en el móvil. Los rangos de los ejercicios son supuestos. La aplicación procesa los datos localmente.
+Entrenador de Hold’em para el móvil. Todo se calcula en el dispositivo.
+
+- **Entrenar:** 24 decisiones con repaso de errores por coste, y una partida contra un rival cuyas tendencias cambian sin avisar.
+- **Calcular:** equity rápida, o una jugada completa con su línea, rangos supuestos, lo visto del rival y premios. Explica qué haría, con qué EV y qué lo cambiaría.
+- **All-in o fold:** mano a mano o con toda la mesa, ante e ICM.
+- **Videos:** lee grabaciones terminadas de BCPoker con cartas, asientos, apuestas y ganador, y abre cada decisión en el analizador.
+
+Los rangos son supuestos editables, no tablas GTO.
 
 ```
 npm ci
