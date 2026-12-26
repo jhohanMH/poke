@@ -1,6 +1,7 @@
 import { scoreDemo } from "@/demo/scenario";
 import { benchmarkStrategy } from "@/strategy/client";
 import { analyseVideo } from "@/vision/client";
+import { doubtsOf } from "@/vision/hand-tracker";
 import { benchmarkEngine } from "@/worker/client";
 import { readCapabilities } from "./capabilities";
 import { getDiagnostics, reportError, update, type VideoRun } from "./store";
@@ -32,7 +33,7 @@ export async function runFullTest(onStep: (text: string) => void): Promise<void>
     await step("Video de demostración", async () => {
       const job = analyseVideo(await loadDemo(), (p) => update({ videoSpeed: p.speed, frameMs: p.frameMs }));
       const { hands, stats } = await job.result;
-      recordVideoRun({ source: "demo", hands: hands.length, conflicts: hands.reduce((n, h) => n + h.conflicts, 0), stats, score: scoreDemo(hands) });
+      recordVideoRun({ source: "demo", hands: hands.length, conflicts: hands.reduce((n, h) => n + h.conflicts, 0), doubts: hands.reduce((n, h) => n + doubtsOf(h).length, 0), stats, score: scoreDemo(hands) });
     });
     await step("Motor tras el video", async () => update({ benchmarkAfter: await benchmarkEngine() }));
   } finally {

@@ -3,20 +3,24 @@
 //! El que llama escribe la situación en un bloque (ver `port.rs`), pide vueltas y lee el resultado en
 //! otro. Un flop puede repartirse entre varios workers: cada uno guarda unas cartas de turn y entre
 //! todos suman lo que vale cada línea.
+use crate::port::{read_spot, read_table, write_reports, write_table};
+use crate::preflop::{Game, Pairs, Solver as Table, CLASSES};
 use crate::river::Mode;
-use crate::port::{read_spot, write_reports};
 use crate::solver::{Report, Solver};
 
 struct State {
     solver: Option<Solver>,
     /// Decisiones de cada jugador tras la última evaluación.
     reports: [Vec<Report>; 2],
+    /// Una mesa preflop y la tabla de equity que usan todas.
+    table: Option<Table<'static>>,
+    pairs: Option<&'static Pairs>,
     input: Vec<f64>,
     output: Vec<f32>,
     error: String,
 }
 
-static mut STATE: State = State { solver: None, reports: [vec![], vec![]], input: vec![], output: vec![], error: String::new() };
+static mut STATE: State = State { solver: None, reports: [vec![], vec![]], table: None, pairs: None, input: vec![], output: vec![], error: String::new() };
 
 #[allow(static_mut_refs)]
 fn state() -> &'static mut State {
@@ -59,6 +63,12 @@ pub extern "C" fn load(horizon: u32, share: usize, of: usize) -> usize {
             s.error.len()
         }
     }
+}
+
+/// Cambia las vueltas previstas sin perder lo hecho: hasta la primera no se sabe cuánto tarda cada una.
+#[no_mangle]
+pub extern "C" fn plan(horizon: u32) {
+    solver().horizon = horizon as f32;
 }
 
 fn solver() -> &'static mut Solver {
@@ -107,5 +117,49 @@ pub extern "C" fn report() -> usize {
     let mut list: Vec<&Report> = state().reports.iter().flatten().collect();
     list.sort_by_key(|r| r.node);
     state().output = write_reports(solver(), &list);
+    state().output.len()
+}
+
+/// Guarda la tabla de equity entre clases, escrita en `input` por filas: [clase mía][clase suya].
+#[no_mangle]
+pub extern "C" fn preflop_equity() {
+    let s = state();
+    let table = std::mem::take(&mut s.input);
+    // Se carga una vez y sirve para todas las mesas que se resuelvan después.
+    s.pairs = Some(Box::leak(Box::new(Pairs::new(|i, j| table[i * CLASSES + j]))));
+}
+
+/// Prepara la mesa escrita en `input`. Devuelve sus decisiones, o cero si falta la tabla de equity.
+#[no_mangle]
+pub extern "C" fn preflop_load() -> usize {
+    let s = state();
+    let Some(pairs) = s.pairs else { return 0 };
+    let (table, shares) = read_table(&s.input);
+    let table = Table::new(Game::new(table), pairs, &shares);
+    let count = table.game.decisions();
+    s.table = Some(table);
+    count
+}
+
+fn table() -> &'static mut Table<'static> {
+    state().table.as_mut().expect("sin mesa")
+}
+
+/// Da `times` vueltas de las `horizon` previstas.
+#[no_mangle]
+pub extern "C" fn preflop_run(times: u32, horizon: u32) {
+    (0..times).for_each(|_| table().iterate(horizon));
+}
+
+/// Da `times` vueltas repartiendo entre jugadas que valen casi lo mismo. Va después de `preflop_run`.
+#[no_mangle]
+pub extern "C" fn preflop_ease(times: u32) {
+    table().ease(times);
+}
+
+/// Escribe en `output` las decisiones principales y devuelve cuántos números son.
+#[no_mangle]
+pub extern "C" fn preflop_report() -> usize {
+    state().output = write_table(table());
     state().output.len()
 }

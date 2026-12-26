@@ -15,6 +15,21 @@ Desviación en fracción del bote que hay al decidir. «Decisiones con cifra» c
 
 **Sin ninguna cifra:** `turn-a5s5`, `turn-q83t-4bet`, `turn-994k-corto`, `flop-ak4-4bet`, `turn-k92a-4bet`, `flop-qj4-4bet`. Son botes con menos de 60 manos en un rango. En el resto, lo que se calla son sobre todo líneas y jugadas que el equilibrio casi no usa.
 
+## El veredicto rápido
+
+La primera respuesta no lleva cifra, pero sí recomienda una jugada. También se examina: en cuatro decisiones de cada situación, elegidas según lo que aparecen jugando el equilibrio, se pide el veredicto como lo pide la app (mi mano exacta y, antes del river, las demás agrupadas) y se mira en la solución exacta cuánto cuesta hacerle caso.
+
+| | Decisiones | Cuesta de media | Cuesta más del 2 % del bote en |
+| --- | --- | --- | --- |
+| Flop | 104 | 0,032 % del bote | 0 % |
+| Turn | 100 | 0,119 % | 2 % |
+| River | 100 | 0,000 % | 0 % |
+| Flop con las vueltas mínimas, como en un móvil lento | 104 | 0,084 % | 1 % |
+
+En el river no se agrupan manos: al probarlo costaba más del 2 % en 4 de cada 100 decisiones, porque ahí decide lo que bloquea cada una.
+
+La compilación falla si de media cuesta más de un 0,2 % del bote o si pasa del 2 % en más del 3 % de las decisiones.
+
 ## De dónde salen las referencias
 
 `scripts/make-references.mts` las calcula con el motor nativo: todas las cartas, cada mano por separado, sin muestra ni grupos, y entre 3 y 30 veces más vueltas de las que da la app. Se guarda el EV de cada mano, no los rangos de nadie.

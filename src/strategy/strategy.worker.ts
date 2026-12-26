@@ -1,10 +1,14 @@
+import { solvePreflop } from "@/gto/preflop-solver";
 import { solveTable } from "@/gto/table-push-fold";
+import { Aborted } from "@/solver/solve";
 import { Thinker } from "@/solver/thinker";
 import { analyseSpot } from "./analyse-spot";
 import { runStrategyBenchmark } from "./benchmark";
-import type { SpotQuery, StrategyRequest, StrategyResponse } from "./protocol";
+import type { Move } from "./betting";
+import { closings, planFrom } from "./plan";
+import type { LiveAnswer, LiveAsk, SpotQuery, StrategyRequest, StrategyResponse, StrategyStep } from "./protocol";
 import { rangeWeights } from "./ranges";
-import type { Progress } from "./read-line";
+import { readLine, type LineOptions } from "./read-line";
 import { Session, type Study } from "./session";
 import { observeCount, stranger, type Beliefs } from "./tendencies";
 import { explain } from "./voice";
@@ -13,7 +17,7 @@ const post = (message: StrategyResponse) => self.postMessage(message);
 
 // Un aviso por cada paso saturaría el hilo principal sin que se notara en pantalla.
 let last = 0;
-const progress: Progress = (step) => {
+const progress = (step: StrategyStep) => {
   const now = performance.now();
   if (now - last < 80 && step.done < 1) return;
   last = now;
@@ -23,10 +27,18 @@ const progress: Progress = (step) => {
 const thinker = new Thinker();
 let session: Session | null = null;
 
-async function studySpot({ notes, ranges, unit, ...spot }: SpotQuery): Promise<{ study: Study; beliefs: Beliefs }> {
+async function studySpot({ notes, ranges, unit, ...spot }: SpotQuery, options: LineOptions): Promise<{ study: Study; beliefs: Beliefs }> {
   const beliefs = notes.reduce((b, n) => observeCount(b, n.key, n.chances, n.times, n.reference), stranger());
-  const { analysis } = await analyseSpot({ ...spot, beliefs, ranges: [rangeWeights(ranges[0]), rangeWeights(ranges[1])] }, thinker, { progress });
+  const { analysis } = await analyseSpot({ ...spot, beliefs, ranges: [rangeWeights(ranges[0]), rangeWeights(ranges[1])] }, thinker, { progress, ...options });
   return { study: { analysis, explanation: explain(analysis, { hero: spot.hero, board: spot.board, beliefs, unit }) }, beliefs };
+}
+
+/** La calle entera de una vez: lo que haría yo primero y después de cada cosa que pueda hacer él. */
+async function planLive({ line, ranges, ...ask }: LiveAsk, options: LineOptions, first?: LiveAnswer): Promise<LiveAnswer> {
+  // Si hablo después, se supone que pasa: así mi decisión se estudia con todos sus tamaños. Sus apuestas siguen en el árbol.
+  const now: Move[] = ask.seat === 1 ? [{ kind: "check", to: 0, allIn: false }] : [];
+  const { solution, stack, rarest } = await readLine({ ...ask, from: 3, beliefs: stranger(), ranges: [rangeWeights(ranges[0]), rangeWeights(ranges[1])], line: [...line, now] }, thinker, { progress, ...options });
+  return { plan: planFrom(solution, ask.seat, ask.hero, first?.plan), closings: closings(solution, stack), rarest };
 }
 
 /** Enseña la mesa y, si me toca, estudia la decisión mientras se piensa. */
@@ -39,17 +51,33 @@ async function show(s: Session, next: ReturnType<Session["deal"]>) {
   post({ type: "study", study, elapsedMs: performance.now() - began });
 }
 
-async function answer(data: StrategyRequest) {
-  const began = performance.now();
+/** Lo que queda de un plazo que empezó con la pregunta: antes de contestar hay que esperar a que se detenga lo anterior. */
+const left = (budget: number, began: number) => Math.max(250, budget - (performance.now() - began));
+
+async function answer(data: Exclude<StrategyRequest, { type: "abort" | "warm" }>, began: number) {
   try {
     switch (data.type) {
       case "spot": {
-        const done = await studySpot(data.spot);
-        post({ type: "spot", id: data.id, ...done, elapsedMs: performance.now() - began });
+        if (data.quick !== undefined) {
+          const first = await studySpot(data.spot, { pace: "rough", budget: left(data.quick, began) });
+          post({ type: "spot", id: data.id, ...first, elapsedMs: performance.now() - began, final: false });
+        }
+        const done = await studySpot(data.spot, {});
+        post({ type: "spot", id: data.id, ...done, elapsedMs: performance.now() - began, final: true });
+        return;
+      }
+      case "live": {
+        const first = await planLive(data.ask, { pace: "rough", budget: left(data.quick, began) });
+        post({ type: "live", id: data.id, answer: first, elapsedMs: performance.now() - began, final: false });
+        const done = await planLive(data.ask, {}, first);
+        post({ type: "live", id: data.id, answer: done, elapsedMs: performance.now() - began, final: true });
         return;
       }
       case "table":
         post({ type: "table", id: data.id, solution: solveTable(data.table), elapsedMs: performance.now() - began });
+        return;
+      case "preflop":
+        post({ type: "preflop", id: data.id, table: await solvePreflop(data.table, (done) => progress({ label: "mesa", done })), elapsedMs: performance.now() - began });
         return;
       case "benchmark":
         post({ type: "benchmark", result: await runStrategyBenchmark(thinker) });
@@ -66,6 +94,7 @@ async function answer(data: StrategyRequest) {
         return;
     }
   } catch (error) {
+    if (error instanceof Aborted) return;
     post({ type: "error", id: "id" in data ? data.id : null, message: error instanceof Error ? error.message : String(error) });
   }
 }
@@ -73,7 +102,12 @@ async function answer(data: StrategyRequest) {
 // Cada petición espera a la anterior: la sesión y los workers de cálculo solo atienden una cosa.
 let queue: Promise<void> = Promise.resolve();
 self.onmessage = ({ data }: MessageEvent<StrategyRequest>) => {
-  queue = queue.then(() => answer(data));
+  // Una pregunta nueva deja sin sentido la anterior: no se espera a que termine.
+  if (data.type === "spot" || data.type === "live" || data.type === "abort") thinker.abort();
+  if (data.type === "abort") return;
+  if (data.type === "warm") return void thinker.warm();
+  const began = performance.now();
+  queue = queue.then(() => answer(data, began));
 };
 
 post({ type: "ready" });

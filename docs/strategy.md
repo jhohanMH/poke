@@ -17,7 +17,7 @@ En la app no hay ningún modelo de lenguaje. La redacción es código: recibe la
 
 ## Pasos de un análisis
 
-1. **Rangos de partida.** Son un supuesto visible y editable.
+1. **Rangos de partida.** Salen de las tablas preflop (`docs/preflop.md`) si recogen lo que pasó, o se escriben. Siempre visibles y editables.
 2. **Releer la línea** (`read-line.ts`). En cada calle se resuelve el juego con los rangos que quedaban. Cada acción vista multiplica el peso de cada mano por la frecuencia con la que el equilibrio la juega así. Un 2 % de las acciones se da por fuera de guion.
 3. **Resolver la decisión**, con los importes exactos que se han apostado.
 4. **Filtrar** (`verdict.ts`): cada jugada sale con cifra o con el motivo de no tenerla.
@@ -53,13 +53,24 @@ Sin cifra quedan el rango, la mesa, los bloqueadores, el precio exacto y la equi
 
 El calendario de descuento importa más de lo que parece. Varias combinaciones convergían antes, pero a mitad del cálculo el error de algunas situaciones se disparaba de golpe. La elegida no lo hace en ninguna de las doce probadas.
 
-| Calle | Vueltas | Tiempo con 4 workers en un Xeon a 2,1 GHz |
-| --- | --- | --- |
-| River | 1.600, dos veces | 0,4 a 1,2 s |
-| Turn | 400 | 0,4 a 2,8 s |
-| Flop | 250 | 5 a 27 s |
+## Primero la jugada, después la cifra
 
-**Falta medir en Android.**
+Una cifra con garantía necesita todas las manos y muchas vueltas. Saber qué jugada es mejor, no. Por eso se contesta dos veces:
+
+1. **Veredicto rápido**, sin cifra. Presupuesto: 1,5 s desde el toque.
+2. **La cuenta completa**, en el mismo sitio. Si confirma la jugada, añade la cifra; si otra vale lo mismo, mantiene la que ya había dicho; si gana otra, avisa de que cambia.
+
+Lo que hace posible el primero es agrupar manos (`src/solver/thin.ts`). El coste crece con el cuadrado de las manos de cada rango, y en una mesa sin color a la vista las doce combinaciones de A9 de distinto palo se juegan igual. Queda una por grupo, con el peso de todas (en el river no, porque ahí decide lo que bloquea cada una); la mía va siempre aparte, y las del rival que mis cartas hacen imposibles se quitan antes. Un botón contra ciega grande pasa de 900 y 790 manos a unas 250.
+
+| Calle | Veredicto rápido | Cuenta completa |
+| --- | --- | --- |
+| Flop | 60 vueltas, manos agrupadas: 0,8 a 1,0 s | 250 vueltas: 10 a 25 s en un bote resubido o contra un puesto temprano; 50 a 70 s con los rangos más anchos |
+| Turn | 60 vueltas, manos agrupadas: 0,3 a 0,5 s | 400 vueltas: 4 a 7 s |
+| River | 300 vueltas, todas las manos: 0,3 a 0,4 s | 1.600, dos veces: 3 s |
+
+Medido en Chromium, desde el toque hasta la pantalla, con 4 núcleos de un Xeon a 2,1 GHz y el cruce más caro (botón contra ciega grande con 40 ciegas). Dejando un solo núcleo para todo el navegador, el veredicto rápido tarda entre 1,2 y 1,9 s en el flop y menos de 1,4 en el resto: si no caben las 60 vueltas se dan menos, hasta un mínimo de 20. Lo que cuesta hacerle caso se mide en cada compilación (`docs/validation.md`). **Falta medir en Android.** Si pasa de 1,5 s, la app lo dice en pantalla.
+
+Al pasar de calle no se vuelve a resolver la anterior: se reutiliza su solución si recoge lo que se jugó.
 
 ## Validación
 

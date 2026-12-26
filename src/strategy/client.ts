@@ -1,3 +1,5 @@
+import type { PreflopAsk } from "@/gto/preflop-solver";
+import type { PreflopTable } from "@/gto/preflop-tables";
 import type { StrategyBenchmark } from "./benchmark";
 import type { StrategyRequest, StrategyResponse } from "./protocol";
 
@@ -5,15 +7,32 @@ import type { StrategyRequest, StrategyResponse } from "./protocol";
 export const createStrategyWorker = () =>
   new Worker(new URL("./strategy.worker.ts", import.meta.url), { type: "module" });
 
-/** Mide el motor de estrategia en un worker propio. */
-export function benchmarkStrategy(): Promise<StrategyBenchmark> {
+/** Una sola pregunta en un worker propio, que se apaga al contestar. */
+function once<T>(request: StrategyRequest, pick: (m: StrategyResponse) => T | undefined): Promise<T> {
   const worker = createStrategyWorker();
-  return new Promise<StrategyBenchmark>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<StrategyResponse>) => {
-      if (data.type === "benchmark") resolve(data.result);
+      const found = pick(data);
+      if (found !== undefined) resolve(found);
       else if (data.type === "error") reject(new Error(data.message));
     };
     worker.onerror = (e) => reject(new Error(e.message || "El motor de estrategia se detuvo"));
-    worker.postMessage({ type: "benchmark" } satisfies StrategyRequest);
+    worker.postMessage(request);
   }).finally(() => worker.terminate());
+}
+
+/** Mide el motor de estrategia. */
+export const benchmarkStrategy = (): Promise<StrategyBenchmark> => once({ type: "benchmark" }, (m) => (m.type === "benchmark" ? m.result : undefined));
+
+const tables = new Map<string, Promise<PreflopTable>>();
+/** Resuelve una mesa preflop a medida. Se recuerda: en una mano se pregunta varias veces por la misma. */
+export function solveTableOnce(table: PreflopAsk): Promise<PreflopTable> {
+  const key = JSON.stringify(table);
+  let found = tables.get(key);
+  if (!found) {
+    found = once({ type: "preflop", id: 0, table }, (m) => (m.type === "preflop" ? m.table : undefined));
+    found.catch(() => tables.delete(key));
+    tables.set(key, found);
+  }
+  return found;
 }

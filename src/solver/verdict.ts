@@ -10,6 +10,8 @@ export const TOLERANCE = 0.02;
 
 /** Por qué una jugada va sin cifra. */
 export type Doubt =
+  /** Es la primera respuesta: vale para elegir, y la cifra aún se está calculando. */
+  | "early"
   /** El equilibrio casi nunca llega hasta aquí, así que no fija una respuesta única. */
   | "rare"
   /** El número aún se movía al terminar el cálculo. */
@@ -170,6 +172,7 @@ export function judge(s: Solution, node: number, combo: number): Judgement {
     const closes = river && (move.kind === "call" || (move.kind === "check" && d.player === 1));
     const reach = Math.min(rival, mine, closes ? 1 : usage);
     const doubt: Doubt | null = move.kind === "fold" ? null
+      : s.rough ? "early"
       : narrow ? "narrow"
       : reach < (d.play[m][h] > USED ? limit.reach : limit.unused) ? "rare"
       : Math.abs(raw) > limit.size * pot ? "huge"

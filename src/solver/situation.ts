@@ -1,3 +1,4 @@
+import type { Thin } from "./thin";
 import type { Card } from "@/shared/cards";
 import type { Move, MoveKind, StreetMenu } from "@/strategy/betting";
 
@@ -59,6 +60,10 @@ export interface Solution {
   /** Lo que ganaría de media, en fracción del bote, quien conociera la estrategia del otro. */
   error: number;
   iterations: number;
+  /** Una primera respuesta: vale para elegir la jugada, no para dar cifras. */
+  rough: boolean;
+  /** Si se agruparon manos (`thin.ts`): para quién se hizo y qué mano representa a cada una. */
+  thin: { hero: number; reps: Thin["reps"] } | null;
   /** No dio tiempo a todas las vueltas previstas. */
   cut: boolean;
   /** Se ha resuelto dos veces para ver qué cifras aguantan. */

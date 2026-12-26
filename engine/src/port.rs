@@ -1,6 +1,7 @@
 //! Formato con el que se habla con JavaScript, igual en el móvil y en las herramientas de cálculo. Al
 //! otro lado están `encode` y `decode`, en src/solver/situation.ts.
 use crate::cards::COMBOS;
+use crate::preflop::{self, Measured, Step, Worth, CLASSES};
 use crate::solver::{Report, Solver, Spot};
 use crate::tree::{Action, Kind, Menu, Node};
 
@@ -67,6 +68,40 @@ pub fn write_reports(solver: &Solver, list: &[&Report]) -> Vec<f32> {
             for k in 0..r.actions.len() {
                 out.extend([r.strategy[k][i], r.ev[k][i]]);
             }
+        }
+    }
+    out
+}
+
+/// Una mesa preflop: stacks, antes, apertura, cuánto pesa cada ficha perdida, premios (ninguno si solo cuentan
+/// las fichas) y lo que cobra cada clase en cada cruce de puestos. Al otro lado, src/gto/preflop-solver.ts.
+pub fn read_table(input: &[f64]) -> (preflop::Table, Measured) {
+    let mut r = Reader(input.iter());
+    let (stacks, antes) = (r.list(), r.list());
+    let open = r.next();
+    let (loss, prizes) = (r.next(), r.list());
+    let worth = if prizes.is_empty() { Worth::Chips { loss } } else { Worth::Prizes(prizes) };
+    let mut shares = Measured::default();
+    for _ in 0..r.count() {
+        let key = (r.count(), r.count(), r.count());
+        let mut row = || std::array::from_fn::<f32, CLASSES, _>(|_| r.next() as f32);
+        shares.insert(key, [row(), row()]);
+    }
+    (preflop::Table::standard(stacks, antes, worth, open), shares)
+}
+
+/// Por cada decisión principal: quién, qué ha pasado, qué puede hacer y, clase a clase, frecuencia y EV.
+pub fn write_table(s: &mut preflop::Solver) -> Vec<f32> {
+    let mut out = vec![];
+    for r in s.report(&preflop::main_line) {
+        let Step::Decision { player, moves } = &s.game.steps[r.node] else { unreachable!() };
+        let path: Vec<_> = s.game.path[r.node].iter().filter(|x| x.1 != preflop::Move::Fold).collect();
+        out.extend([*player as f32, path.len() as f32]);
+        path.iter().for_each(|x| out.extend([x.0 as f32, x.1 as usize as f32, x.2 as f32]));
+        out.push(moves.len() as f32);
+        moves.iter().for_each(|m| out.extend([m.0 as usize as f32, m.1 as f32]));
+        for c in 0..CLASSES {
+            (0..moves.len()).for_each(|k| out.extend([r.strategy[k][c], r.ev[k][c]]));
         }
     }
     out

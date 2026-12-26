@@ -1,8 +1,11 @@
 import type { Card } from "@/shared/cards";
+import type { PreflopAsk } from "@/gto/preflop-solver";
+import type { PreflopTable } from "@/gto/preflop-tables";
 import type { TableInput, TableSolution } from "@/gto/table-push-fold";
 import type { StrategyBenchmark } from "./benchmark";
 import type { Move } from "./betting";
 import type { Pair } from "./matchup";
+import type { Closing, PlanStep } from "./plan";
 import type { Progress } from "./read-line";
 import type { RangeSpec } from "./ranges";
 import type { Round, Study } from "./session";
@@ -35,21 +38,53 @@ export interface SpotQuery {
   unit: string;
 }
 
+/** Una calle recién empezada, para saber qué hacer en ella pase lo que pase. */
+export interface LiveAsk {
+  hero: [Card, Card];
+  board: Card[];
+  seat: 0 | 1;
+  /** Rangos, bote y stack al llegar al flop. */
+  ranges: Pair<RangeSpec>;
+  pot: number;
+  stack: number;
+  initiative: 0 | 1 | null;
+  /** Cómo se cerró cada calle anterior, desde el flop. */
+  line: Move[][];
+}
+
+export interface LiveAnswer {
+  plan: PlanStep[];
+  /** Formas de cerrar esta calle, para seguir en la siguiente. */
+  closings: Closing[];
+  /** Con qué frecuencia hace el equilibrio lo más raro de la línea hasta aquí. */
+  rarest: number;
+}
+
 export type StrategyRequest =
-  | { type: "spot"; id: number; spot: SpotQuery }
+  /** Con `quick`, contesta antes de esos milisegundos, contados desde que llega, qué jugada es mejor; después, con las cifras. */
+  | { type: "spot"; id: number; spot: SpotQuery; quick?: number }
+  | { type: "live"; id: number; ask: LiveAsk; quick: number }
+  /** Deja lo que esté calculando, sin perder lo ya resuelto. */
+  | { type: "abort" }
+  /** Enciende el motor antes de que haga falta. */
+  | { type: "warm" }
   | { type: "table"; id: number; table: TableInput }
+  | { type: "preflop"; id: number; table: PreflopAsk }
   | { type: "benchmark" }
   | { type: "start"; seed: number }
   | { type: "deal" }
   | { type: "play"; choice: number };
 
-export type StrategyStep = Parameters<Progress>[0];
+export type StrategyStep = Parameters<Progress>[0] | { label: "mesa"; done: number };
 
 export type StrategyResponse =
   | { type: "ready" }
   | { type: "progress"; step: StrategyStep }
-  | { type: "spot"; id: number; study: Study; beliefs: Beliefs; elapsedMs: number }
+  /** `final` es falso en la primera respuesta, que aún no lleva cifras. */
+  | { type: "spot"; id: number; study: Study; beliefs: Beliefs; elapsedMs: number; final: boolean }
+  | { type: "live"; id: number; answer: LiveAnswer; elapsedMs: number; final: boolean }
   | { type: "table"; id: number; solution: TableSolution; elapsedMs: number }
+  | { type: "preflop"; id: number; table: PreflopTable; elapsedMs: number }
   | { type: "benchmark"; result: StrategyBenchmark }
   /** La mesa tal como queda; `truth` solo al terminar una mano. */
   | { type: "round"; round: Round; beliefs: Beliefs; truth: Tilt | null }

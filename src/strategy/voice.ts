@@ -195,6 +195,7 @@ function thresholdText(t: Threshold): string {
 
 /** Por qué una jugada va sin cifra. */
 export const DOUBTS: Record<Doubt | "line", string> = {
+  early: "todavía la estoy calculando",
   rare: "el equilibrio casi nunca pasa por aquí, así que no fija un número",
   unsettled: "el número todavía se movía al terminar el cálculo",
   fragile: "lo he resuelto dos veces y sale distinto: hay varias formas igual de buenas de jugar esto",

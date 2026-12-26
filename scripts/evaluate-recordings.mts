@@ -5,7 +5,8 @@
 import { writeFileSync } from "node:fs";
 import { cardName, parseCards, SLOTS } from "@/shared/cards";
 import { AmountReader, parseAmount } from "@/vision/amount-reader";
-import { TILES } from "@/vision/atlas";
+import { TILES, type Pixels } from "@/vision/atlas";
+import { confidenceOf, doubtsOf } from "@/vision/hand-tracker";
 import { CardReader } from "@/vision/card-reader";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 import { RecordingAnalyzer } from "@/vision/recording-analyzer";
@@ -73,8 +74,19 @@ const memory: number[] = [];
 const sheet = () => ({ hands: 0, exact: 0, button: 0, actions: 0, actionsRight: 0, extraActions: 0, inferredChecks: 0, shown: 0, shownRight: 0, shownWrong: 0, winners: 0, winnersRight: 0, winnersWrong: 0, flagged: 0 });
 const tables = { dev: sheet(), val: sheet() };
 const seatMs: number[] = [];
+/** Confianza de cada carta con el video tal cual y con un círculo opaco que tapa el índice de una zona todo el rato. */
+const trust = () => ({ cards: 0, right: 0, marked: 0, wrongUnmarked: 0, lostUnmarked: 0, lowest: 1 });
+const confidence = { clean: { dev: trust(), val: trust() }, covered: { dev: trust(), val: trust() } };
+function covered(px: Pixels, slot: number): Pixels {
+  const t = TILES[SLOTS[slot]];
+  const data = px.data.slice();
+  for (let y = 0; y < t.height; y++)
+    for (let x = 0; x < t.width; x++) if (Math.hypot(x - 38, y - 55) < 36) data.set([240, 180, 40, 255], ((t.y + y) * px.width + t.x + x) * 4);
+  return { ...px, data };
+}
 await pool(Object.keys(files), async (rec) => {
   const analyzer = new RecordingAnalyzer();
+  const spoiled = SLOTS.map(() => new RecordingAnalyzer());
   const hands = truth.hands.filter((h) => h.rec === rec);
   const strips = storedAtlases(seatDirs[rec], BCPOKER_MOBILE.strips);
   let seats = await strips.next();
@@ -84,6 +96,7 @@ await pool(Object.keys(files), async (rec) => {
     const start = performance.now();
     const { readings } = analyzer.push(pixels, time, now);
     (now ? seatMs : latency).push(performance.now() - start);
+    spoiled.forEach((a, i) => a.push(covered(pixels, i), time));
     if (latency.length % 500 === 0) memory.push(process.memoryUsage().heapUsed / 1048576);
     const hand = hands.find((h) => time >= h.from && time < h.to);
     const got = readings.map((r) => r.card);
@@ -115,7 +128,27 @@ await pool(Object.keys(files), async (rec) => {
       pots: r?.pots.map((p) => p.value).join(" "),
     });
   }
-  // 4. Botón, acciones, cartas enseñadas y ganadores.
+  // 4. Confianza: ninguna carta equivocada o perdida puede quedarse sin marcar.
+  for (const h of hands) {
+    const want = expected(h, 5);
+    [analyzer, ...spoiled].forEach((a, k) => {
+      const found = a.hands.filter((r) => r.start < h.to && r.end > h.from);
+      const doubts = found[0] ? doubtsOf(found[0]) : [];
+      const s = confidence[k ? "covered" : "clean"][h.split];
+      want.forEach((card, i) => {
+        if (card === null || (k && i !== k - 1)) return;
+        const e = found.length === 1 ? found[0].evidence[i] : null;
+        s.cards++;
+        if (e) s.lowest = Math.min(s.lowest, +confidenceOf(e).toFixed(3));
+        if (e?.card === card) s.right++;
+        if (doubts.includes(i)) s.marked++;
+        else if (!e) s.lostUnmarked++;
+        else if (e.card !== card) s.wrongUnmarked++;
+        if (doubts.includes(i) && !k) problems.push(`${h.id} ${SLOTS[i]}: dudosa sin estarlo, ${e!.agree} de ${e!.seen}`);
+      });
+    });
+  }
+  // 5. Botón, acciones, cartas enseñadas y ganadores.
   const finished = analyzer.finish();
   for (const h of hands) {
     const want = truth.tables[h.id];
@@ -177,6 +210,7 @@ recovered.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 const result = {
   fps, still, money, stream, tables,
   hands: { dev: `${recovered.filter((r) => r.split === "dev" && r.ok).length}/${recovered.filter((r) => r.split === "dev").length}`, val: `${recovered.filter((r) => r.split === "val" && r.ok).length}/${recovered.filter((r) => r.split === "val").length}` },
+  confidence,
   latencyMs: { p50: q(0.5), p95: q(0.95), p99: q(0.99), note: "Solo análisis del mosaico, Node en servidor x86; no incluye decodificar" },
   withSeatsMs: { p50: +seatMs[seatMs.length >> 1].toFixed(2), p95: +seatMs[Math.floor(0.95 * (seatMs.length - 1))].toFixed(2), note: "Uno de cada dos fotogramas lee además los nueve asientos" },
   heapMb: { first: +memory[0]?.toFixed(0), last: +memory[memory.length - 1]?.toFixed(0), max: +Math.max(...memory).toFixed(0) },

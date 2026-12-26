@@ -61,6 +61,13 @@ it("analiza un video y lleva la mano a la calculadora", async () => {
   await section("Grabaciones").click();
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect.poll(() => page.getByRole("status").filter({ hasText: "encontrada" }).textContent(), { timeout: 60_000 }).toMatch(/^1 mano encontrada/);
+  // Cada carta lleva su confianza, y una de las leídas se puede corregir a mano.
+  const read = page.getByTestId("hand-cards");
+  const second = read.getByRole("button", { name: /segunda del flop/ });
+  expect(await second.getAttribute("aria-label")).toMatch(/^Q de diamantes, segunda del flop: confianza del 9\d %, leída igual en \d+ fotogramas$/);
+  await second.click();
+  await page.getByRole("dialog", { name: "Elegir carta" }).getByRole("button", { name: "Está bien: Q de diamantes" }).click();
+  expect(await second.getAttribute("aria-label")).toContain("confianza del 100 %, confirmada por ti");
   await page.getByRole("button", { name: "Flop", exact: true }).click();
   const label = await page.getByRole("button", { name: /^Flop 1/ }).getAttribute("aria-label");
   expect(label).toBe("Flop 1: K de corazones");
@@ -95,6 +102,8 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   const report = JSON.parse(text);
   const cards = DEMO_HANDS.reduce((n, h) => n + h.hero.length + h.board.length, 0);
   expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards, actionsCorrect: 11, actionsExpected: 11 } });
+  expect(report.videos.at(-1).stats.pathDrift).toBeLessThan(8);
+  expect(report.videos.at(-1).doubts).toBe(0);
   expect(report.strategy.river.ms).toBeGreaterThan(0);
   expect(report.strategy.turn.exploitability).toBeLessThan(0.02);
   expect(report.benchmark.exactFlop.p50).toBeGreaterThan(0);
@@ -117,11 +126,15 @@ it("reproduce la demostración junto a lo leído", async () => {
   const line = await page.getByTestId("hand-line").first().textContent();
   expect(line).toContain("Tu puesto: botón. Ciega grande 300.");
   expect(line).toMatch(/River \(bote 3\.?450\): Ciega grande apuesta 2\.?300, tú pagas 2\.?300/);
+  // Todas las decisiones de una vez; las de la demostración no se anotan.
+  await page.getByRole("button", { name: "Revisar todas mis decisiones" }).click();
+  await page.getByTestId("review-result").waitFor({ timeout: 170_000 });
+  expect(await page.getByTestId("review-result").textContent()).toMatch(/decisi(ón|ones) con cifra.*no se anotan/);
   await page.getByRole("button", { name: "River: pagaste" }).click();
   await page.getByRole("button", { name: "Pensar la jugada" }).click();
   await page.getByTestId("versus").waitFor({ timeout: 90_000 });
   expect(await page.getByTestId("reasoning").filter({ visible: true }).textContent()).toContain("Pongo 7,7 para un bote que se queda en 26,8");
-}, 180_000);
+}, 360_000);
 
 it("se puede instalar como aplicación", async () => {
   const cdp = await page.context().newCDPSession(page);

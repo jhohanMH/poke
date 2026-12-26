@@ -9,12 +9,13 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Comandos
 
 - `npm run dev`: desarrollo (la cámara exige HTTPS o `localhost`; para probar en el móvil, `npm run dev -- --experimental-https`)
-- `npm run build`: valida el EV (unos 5 minutos) y genera `out/`. **Falla si una sola cifra se aparta más de un 2 % del bote.** Para compilar sin validar mientras se trabaja: `npx next build && node scripts/precache.mjs`
+- `npm run build`: valida el EV (unos 8 minutos) y genera `out/`. **Falla si una sola cifra se aparta más de un 2 % del bote.** Para compilar sin validar mientras se trabaja: `npx next build && node scripts/precache.mjs`
 - `npm run validate`: solo el arnés; con nombres de situaciones, solo esas
 - `npm run engine`: recompila `engine/` y actualiza `src/solver/engine-binary.ts`. Necesita Rust
 - `npm run typecheck`, `npm run lint`, `npm test`: deben pasar antes de cada commit
 - `npm run test:browser`: integración en Chromium; necesita `npm run build` antes y FFmpeg
 - `npm run bench`: rendimiento del motor
+- `npx tsx scripts/make-preflop.mts [id]`: rehace las tablas preflop (más de una hora todas). Necesita `cargo build --release` en `engine/`
 - Evaluar grabaciones y regenerar plantillas: ver `research/bcpoker/recordings.md`
 
 ## Reglas estrictas
@@ -24,7 +25,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
 4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
-6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales.
+6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales. El modo en vivo se rellena a mano, se ve de lejos y avisa de que es para practicar o donde se permita ayuda: no leer la mesa por él.
 7. **El EV sale de una solución o no sale.** Prohibido rellenar un hueco con una estimación: si `src/solver/verdict.ts` niega la cifra, se dice por qué y se razona con rangos, mesa y bloqueadores. La redacción (`voice.ts`) nunca calcula.
 8. **Sin arnés en verde no hay versión.** No subir la tolerancia ni quitar una situación porque falle. Quien cambie motor, menús o límites añade situaciones nuevas sin `tuned` y las examina.
 
@@ -33,6 +34,10 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Workers:** `vision`, `engine` y `strategy` son independientes: un fotograma lento no retrasa un cálculo ni al revés. `strategy` abre hasta cuatro `solver`, que suman resultados en cada media vuelta. Para cancelar un análisis se apaga su worker.
 - **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
 - **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
+- **Dos respuestas:** primero la jugada, sin cifra, en menos de 1,5 s; después la cuenta completa en el mismo sitio. La primera agrupa las manos que se juegan igual (`solver/thin.ts`) y deja la mía aparte; nunca da cifras. Si otra jugada vale lo mismo no se cambia lo dicho; si gana, se avisa.
+- **Tablas preflop:** resueltas aquí, con el reparto de cada bote medido por el solver postflop en una muestra de flops. Método, supuestos y ruido en `docs/preflop.md`. Dan los rangos con los que empieza una jugada y el EV de cada decisión preflop.
+- **Fugas** (`src/leaks/`): cada decisión juzgada guarda su tipo y el EV que costó; sin cifra no suma. Solo en `localStorage`: ni sale del dispositivo ni entra en el diagnóstico. La demostración no se anota.
+- **Confianza por carta:** parte de los fotogramas en los que se leyó esa carta, con la regla de Laplace. Por debajo del 90 % se marca, y la mano no se analiza hasta que el usuario la confirme. Una carta tapada no es un hueco vacío.
 - **Estrategia:** la cifra sale de la solución. Lo visto del rival no mueve ningún EV: dice con qué probabilidad ya pasó del umbral en el que otra jugada es mejor. Supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
 - **Solver:** CFR con descuento en Rust, todas las líneas de river a la vez por carriles SIMD, y temblor que se apaga para elegir el equilibrio robusto. Validación en `docs/validation.md`.
 - **Explicaciones:** cada frase sale de un número del análisis. Primera persona, sin tono de manual ni relleno; `tests/voice.test.ts` lo vigila.
@@ -47,7 +52,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
-- **Lectura de píxeles por dos vías** (GPU y CPU): `recording.ts` prueba ambas en los primeros 24 fotogramas y sigue con la más rápida del dispositivo.
+- **Lectura de píxeles por dos vías** (GPU y CPU): `recording.ts` prueba ambas en los primeros 24 fotogramas y sigue con la más rápida del dispositivo, salvo que la GPU devuelva otros colores: antes acertar que correr.
 - **Diagnóstico** (`src/diagnostics/`): el JSON exportado no lleva cartas, importes, nombres de archivo ni direcciones. `sanitise` quita dominios y parámetros, porque la URL de Vercel puede incluir un permiso de acceso.
 - **Demostración:** `src/demo/scenario.ts` es la verdad y `scripts/make-demo.mts` la dibuja. Tras cambiar una, regenerar la otra. No usa grabaciones reales.
 - **Android:** PWA instalable desde Chrome, no APK. Motivos en `docs/architecture.md`.
@@ -55,7 +60,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 
 ## Datos
 
-- Los videos, mosaicos y recortes no se suben nunca. Tampoco nombres de jugadores ni saldos.
+- Los videos, mosaicos y recortes no se suben nunca. Tampoco nombres de jugadores ni saldos, ni las decisiones guardadas del usuario.
 - Las manos con `"split": "val"` en `evidence/recordings.json` no se usan para ajustar plantillas ni umbrales.
 - Las mesas de `tests/synthetic.ts` detectan regresiones; no miden precisión real.
 
@@ -65,8 +70,8 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 | --- | --- |
 | Lectura de un fotograma (cartas, importes y, uno de cada dos, asientos) | 15 ms |
 | Equity, 10.000 iteraciones | 40 ms |
-| Decisión de river razonada | 1 s |
-| Decisión de turn razonada | 10 s |
+| Qué jugada es mejor, en flop, turn o river, desde el toque | 1,5 s; si se pasa, se dice en pantalla |
+| La cifra, para estudiar | River 5 s, turn 15 s; el flop, un minuto o más con rangos anchos |
 | Toque manual → decisión en pantalla | 100 ms |
 | Vista de cámara | 60 FPS |
 
@@ -74,7 +79,7 @@ La detección por cámara suma además los fotogramas de votación: a 15 FPS, ca
 
 ## Honestidad de los resultados
 
-- Los rangos preflop deben citar su fuente en `preflop-ranges.ts`. No inventar frecuencias ni llamarlas GTO sin un solver detrás.
+- Las tablas preflop salen de `scripts/make-preflop.mts` y de ningún otro sitio. Los demás rangos citan su fuente en `preflop-ranges.ts`. No inventar frecuencias ni llamarlas GTO sin un solver detrás.
 - Postflop se resuelve un juego concreto: rangos supuestos y pocos tamaños. Eso no es GTO universal y la UI no debe decir que lo es.
 - Toda cifra lleva el margen que se comprueba en cada compilación: el 2 % del bote. Lo que no llega a eso va sin cifra.
 
@@ -97,6 +102,7 @@ src/
 │   ├── situation.ts          lo que se resuelve y lo que devuelve, en el formato del motor
 │   ├── menus.ts, effort.ts   tamaños y vueltas; cambiarlos obliga a rehacer las referencias
 │   ├── verdict.ts            qué cifra se enseña y por qué se calla otra
+│   ├── thin.ts               agrupa manos para el veredicto rápido
 │   └── thinker.ts, arms.ts, solver.worker.ts
 ├── strategy/
 │   ├── strategy.worker.ts    entrada; protocol.ts y client.ts
@@ -105,6 +111,7 @@ src/
 │   ├── tendencies.ts         lo que se cree del rival y su evidencia
 │   ├── policy.ts, rival.ts   cómo una tendencia mueve una frecuencia
 │   ├── voice.ts              razonamiento en primera persona y auditoría
+│   ├── plan.ts               qué hacer en la calle según lo que haga él, para el modo en vivo
 │   ├── session.ts            partida contra un rival que cambia
 │   ├── icm.ts, spot.ts       premios, y formato de una decisión
 │   └── matchup.ts, hand-reading.ts, texture.ts, line.ts, betting.ts, ranges.ts, assumptions.ts, benchmark.ts
@@ -130,11 +137,16 @@ src/
 │   ├── range-parser.ts       "22+, A2s+, KTo+"
 │   ├── preflop-ranges.ts     push/fold y porcentajes, con fuente
 │   ├── table-push-fold.ts    all-in o fold de 2 a 9 jugadores con ante y premios
+│   ├── preflop-tables.ts     formato de las tablas, rangos tras una línea y llegada al flop
+│   ├── preflop-data.ts       carga de data/preflop/*.json, una por stack
+│   ├── preflop-solver.ts     mi mesa, con mis stacks y premios, en el dispositivo
+│   ├── preflop-video.ts      decisiones preflop de una grabación frente a la tabla
 │   └── decision.ts           EV de pagar
-└── components/               calculadora, all-in o fold, grabaciones, diagnóstico; strategy/ análisis y rival
-engine/                       solver en Rust; bin/reference calcula las referencias
+├── leaks/                    decisiones juzgadas, informe de fugas y registro local
+└── components/               calculadora, grabaciones, diagnóstico; strategy/ análisis y rival; preflop/ tablas y práctica; live/ modo en vivo; leaks/ fugas
+engine/                       solver en Rust; preflop.rs la mesa preflop; bin/ referencias y tablas preflop
 validation/                   situaciones, soluciones exactas e informe del arnés
-scripts/                      validar EV, referencias, push/fold, plantillas, evaluación, precache, HTML portátil
+scripts/                      validar EV, referencias, tablas preflop, push/fold, plantillas, evaluación, precache, HTML portátil
 bench/                        rendimiento del motor de equity
 tests/                        unitarias; browser/ usa Chromium; reference-solver.ts contrasta el motor
 ```
@@ -145,15 +157,16 @@ tests/                        unitarias; browser/ usa Chromium; reference-solver
 | --- | --- |
 | 1. Esqueleto | Hecha |
 | 2. Motor | Hecha; falta medir en Android |
-| 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340, con asientos y acciones |
+| 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340, con asientos, acciones y confianza por carta |
 | 3b. Visión por cámara de cartas físicas | Pendiente: `camera.ts`, `CameraStage.tsx`, `RoiOverlay.tsx` |
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
 | 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
 | 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención; falta medir en Android |
+| 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s y registro de fugas; falta probarlo en Android |
 
-Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable, botes de tres o más después del flop.
+Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, botes de tres o más después del flop, comisión en las tablas de cash.
 
 ## Entrenamiento de decisiones y revisión
 - «Contra un rival» y «Jugada completa» usan `src/strategy/`; las 24 decisiones siguen en `src/coach/` con su cálculo exacto por rango.

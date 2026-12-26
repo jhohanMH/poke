@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { judged } from "@/leaks/record";
+import { noteNow } from "@/leaks/store";
 import { costOf } from "@/strategy/analyse-spot";
 import type { StrategyResponse } from "@/strategy/protocol";
 import type { Round, Step, Study } from "@/strategy/session";
@@ -74,9 +76,19 @@ export function RivalSession() {
   const [waiting, setWaiting] = useState(false);
   const top = useRef<HTMLDivElement>(null);
 
+  /** La cuenta se anota cuando ya hay elección y solución, que llegan en cualquier orden. */
+  const settle = ({ analysis }: Study, choice: number, { log, board, hero }: Round) => {
+    const before = log.filter((l) => l.street === board.length - 1);
+    noteNow(judged(analysis, choice, { source: "rival", hand: hero, board, initiative: before.findLast((l) => l.move.kind === "bet" || l.move.kind === "raise")?.mine ?? false }));
+    const cost = costOf(analysis, choice);
+    if (cost !== null) setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (cost > analysis.margin ? 1 : 0), lost: t.lost + cost }));
+  };
   const strategy = useStrategy((m: StrategyResponse) => {
     if (m.type === "error") return setError(m.message);
-    if (m.type === "study") return setStudy(m.study);
+    if (m.type === "study") {
+      if (chosen !== null && round) settle(m.study, chosen, round);
+      return setStudy(m.study);
+    }
     if (m.type !== "round") return;
     setRound(m.round);
     setBeliefs(m.beliefs);
@@ -86,14 +98,7 @@ export function RivalSession() {
     setWaiting(false);
     if (m.round.end) setTally((t) => ({ ...t, hands: t.hands + 1 }));
   });
-  // La cuenta se anota al ver la solución, que puede llegar después de elegir.
   const loss = study && chosen !== null ? costOf(study.analysis, chosen) : null;
-  const counted = useRef<Study | null>(null);
-  useEffect(() => {
-    if (loss === null || counted.current === study) return;
-    counted.current = study;
-    setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (loss > study!.analysis.margin ? 1 : 0), lost: t.lost + loss }));
-  }, [loss, study]);
 
   const start = () => {
     strategy.cancel();
@@ -156,7 +161,7 @@ export function RivalSession() {
         </>
       ) : chosen === null ? (
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Tu jugada">
-          {round.options.map((m, i) => <button className="choice" type="button" key={i} onClick={() => setChosen(i)}>{cap(moveName(m, round.toCall))}</button>)}
+          {round.options.map((m, i) => <button className="choice" type="button" key={i} onClick={() => { setChosen(i); if (study) settle(study, i, round); }}>{cap(moveName(m, round.toCall))}</button>)}
         </div>
       ) : !study ? <Working step={strategy.step} /> : (
         <>

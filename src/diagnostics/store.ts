@@ -16,6 +16,8 @@ export interface VideoRun {
   source: "demo" | "archivo";
   hands: number;
   conflicts: number;
+  /** Cartas marcadas como dudosas. */
+  doubts: number;
   stats: VisionStats;
   score: DemoScore | null;
 }

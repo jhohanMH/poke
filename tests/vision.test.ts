@@ -2,15 +2,21 @@ import { describe, expect, it } from "vitest";
 import { cardName, parseCard, parseCards, SLOTS, type Card, type SlotId } from "@/shared/cards";
 import { situationAt } from "@/components/RecordingReview";
 import { AmountReader, parseAmount } from "@/vision/amount-reader";
-import { TILES } from "@/vision/atlas";
+import { TILES, type Pixels } from "@/vision/atlas";
 import { CardReader } from "@/vision/card-reader";
-import { HandTracker } from "@/vision/hand-tracker";
+import { confidenceOf, doubtsOf, fixCard, HandTracker } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE, matchesProfile } from "@/vision/profiles/bcpoker-mobile";
 import { RecordingAnalyzer } from "@/vision/recording-analyzer";
 import { Stabilizer } from "@/vision/stabilizer";
 import { drawFrame, toAtlas, type Scene } from "./synthetic";
 
 const reader = new CardReader(BCPOKER_MOBILE.cards);
+/** Un emoji encima de la carta, como los que lanzan los jugadores. */
+function cover(px: Pixels, id: SlotId, [r, g, b] = [240, 180, 40]) {
+  const t = TILES[id];
+  for (let y = 0; y < t.height; y++)
+    for (let x = 0; x < t.width; x++) if (Math.hypot(x - 38, y - 55) < 36) px.data.set([r, g, b], ((t.y + y) * px.width + t.x + x) * 4);
+}
 const amounts = new AmountReader(BCPOKER_MOBILE.digits);
 const scene = (s: Scene) => toAtlas(drawFrame(s));
 const read = (s: Scene, id: SlotId) => reader.read(scene(s), TILES[id]);
@@ -36,6 +42,14 @@ describe("lector de cartas", () => {
   it("no inventa cartas en huecos vacíos ni durante el movimiento", () => {
     expect(read({ noise: 10 }, "turn")).toMatchObject({ card: null, present: false });
     for (const shift of [-60, -25, 25, 60]) expect(read({ cards: { flop2: 30 }, shift: { flop2: shift } }, "flop2").card).toBeNull();
+  });
+  it("distingue una carta tapada de un hueco vacío", () => {
+    for (const dimmed of [[], ["turn" as const]]) {
+      const px = scene({ cards: { turn: parseCard("Qh") }, dimmed });
+      cover(px, "turn");
+      expect(reader.read(px, TILES.turn), dimmed.join()).toMatchObject({ card: null, present: true, dimmed: dimmed.length > 0 });
+      expect(reader.read(px, TILES.river)).toMatchObject({ card: null, present: false });
+    }
   });
 });
 
@@ -130,6 +144,68 @@ it("reconstruye una mano completa desde píxeles, con reparto apilado", () => {
   expect(analyzer.hands).toHaveLength(1);
   expect(analyzer.hands[0]).toMatchObject({ hero: [h1, h2], board: [a, b, c, d], conflicts: 0 });
   expect(analyzer.hands[0].pots.map((p) => p.value)).toEqual([2000, 10420]);
+});
+
+describe("confianza de cada carta", () => {
+  const [h1, h2, a, b, c, d] = parseCards("9d Ad Kh Qd 9h Jc");
+  /** Una mano de cinco segundos en la que algo tapa una zona parte del tiempo. */
+  const play = (slot: SlotId | null, from = 0, to = Infinity) => {
+    const analyzer = new RecordingAnalyzer();
+    const steps: [number, Scene][] = [[0.5, {}], [1.5, { cards: { hero1: h1, hero2: h2 } }], [1.5, { cards: { hero1: h1, hero2: h2, flop1: a, flop2: b, flop3: c } }], [2, { cards: { hero1: h1, hero2: h2, flop1: a, flop2: b, flop3: c, turn: d } }], [0.5, {}]];
+    let time = 0;
+    for (const [seconds, s] of steps) {
+      const clean = scene(s);
+      const dirty = scene(s);
+      if (slot && s.cards?.[slot] !== undefined) cover(dirty, slot);
+      for (let i = 0; i < Math.round(seconds * 10); i++, time += 0.1) analyzer.push(time >= from && time < to ? dirty : clean, time);
+    }
+    return analyzer.hands;
+  };
+  it("sube con los fotogramas que coinciden y no llega a cien por cien sola", () => {
+    const [hand] = play(null);
+    expect(doubtsOf(hand)).toEqual([]);
+    const sure = hand.evidence.slice(0, 6).map((e) => confidenceOf(e!));
+    expect(Math.min(...sure)).toBeGreaterThan(0.9);
+    expect(Math.max(...sure)).toBeLessThan(1);
+    // Mis cartas se ven toda la mano; el turn, dos segundos.
+    expect(sure[0]).toBeGreaterThan(sure[5]);
+    expect(hand.evidence[6]).toBeNull();
+  });
+  it("una carta que nunca se deja leer se señala y no desaparece", () => {
+    const [hand, ...others] = play("flop2");
+    expect(others).toEqual([]);
+    expect(hand.evidence[3]).toMatchObject({ card: null });
+    expect(doubtsOf(hand)).toEqual([3]);
+    // La calle existe, pero la mesa no se da por leída hasta que se corrija.
+    expect(hand.streets.map((s) => s.cards)).toEqual([3, 4]);
+    expect(hand.board).toEqual([]);
+    const fixed = fixCard(hand, 3, b);
+    expect(fixed.board).toEqual([a, b, c, d]);
+    expect(doubtsOf(fixed)).toEqual([]);
+    expect(confidenceOf(fixed.evidence[3]!)).toBe(1);
+  });
+  it("tapar una de mis cartas no borra la mano", () => {
+    const [hand, ...others] = play("hero2");
+    expect(others).toEqual([]);
+    expect([hand.hero, hand.board]).toEqual([null, [a, b, c, d]]);
+    expect(doubtsOf(hand, 3)).toEqual([1]);
+    expect(fixCard(hand, 1, h2).hero).toEqual([h1, h2]);
+  });
+  it("lo que tapa una carta ya leída baja su confianza sin cambiarla", () => {
+    const [clean] = play(null);
+    const [hand] = play("flop1", 3, 4.2);
+    expect(hand.board).toEqual([a, b, c, d]);
+    expect(confidenceOf(hand.evidence[2]!)).toBeLessThan(confidenceOf(clean.evidence[2]!) - 0.2);
+    expect(doubtsOf(hand)).toEqual([2]);
+  });
+  it("con lecturas contradictorias gana la que más se repite, y queda marcada", () => {
+    const t = new HandTracker();
+    const at = (time: number, flop: string) => t.push({ time, cards: [h1, h2, ...parseCards(flop), null, null], pot: null, stack: null });
+    for (let i = 0; i < 4; i++) at(i, "2c 3c 4c");
+    for (let i = 4; i < 12; i++) at(i, "2c 3h 4c");
+    expect(t.hands[0].board).toEqual(parseCards("2c 3h 4c"));
+    expect(doubtsOf(t.hands[0])).toEqual([3]);
+  });
 });
 
 it("solo acepta la proporción comprobada", () => {

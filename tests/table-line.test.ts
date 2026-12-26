@@ -59,7 +59,7 @@ function record(start: Record<number, number>, events: Event[], end: number) {
   return table.changes;
 }
 const hand = (start: number, end: number, streets: [number, number][], pots: [number, number][] = [], hero = true): HandRecord => ({
-  start, end, hero: hero ? [0, 5] : null, board: [], streets: streets.map(([cards, time]) => ({ cards, time })),
+  start, end, hero: hero ? [0, 5] : null, board: [], evidence: Array.from({ length: 7 }, (_, i) => (hero && i < 2 ? { card: 5 * i, seen: 50, agree: 50 } : null)), streets: streets.map(([cards, time]) => ({ cards, time })),
   pots: pots.map(([time, value]) => ({ time, value })), stacks: [], conflicts: 0,
 });
 const line = (t: ReturnType<typeof reconstruct>, street: number) => t!.actions.filter((a) => a.street === street).map((a) => actionCode(a) + (a.inferred ? "*" : "")).join(", ");

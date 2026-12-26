@@ -13,6 +13,7 @@ async function analyse(id: number, file: Blob) {
   const analyzer = new RecordingAnalyzer();
   let video: RecordingInfo = { duration: 0, width: 0, height: 0, codec: null, sizeMb: 0 };
   let path: ReadPath = "gpu";
+  let drift = 0;
   const calibration: Record<ReadPath, number[]> = { gpu: [], cpu: [] };
   const wait: number[] = [];
   const read: number[] = [];
@@ -37,6 +38,7 @@ async function analyse(id: number, file: Blob) {
     work.push(now - t);
     wait.push(frame.waitMs);
     path = frame.path;
+    drift = frame.drift;
     if (work.length <= 2 * CALIBRATION_FRAMES) calibration[path].push(frame.readMs);
     else read.push(frame.readMs);
     for (const r of readings) {
@@ -59,7 +61,7 @@ async function analyse(id: number, file: Blob) {
     hands,
     stats: {
       video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, path,
-      pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null },
+      pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null }, pathDrift: Math.round(drift * 100) / 100,
       waitMs: percentiles(wait), readMs: percentiles(read.length ? read : calibration[path]), analyseMs: percentiles(work),
       readAndAnalyseMs: percentiles(combined), processMs: percentiles(processing),
       sampleFps: SAMPLE_FPS, holdMs: HOLD_MS,

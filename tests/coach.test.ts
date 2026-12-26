@@ -74,7 +74,7 @@ describe("integridad al importar un video", () => {
   });
   it("el p95 del informe usa sumas emparejadas", () => {
     const stats = {speed: 1, readMs: percentiles([1,10]), analyseMs: percentiles([10,1]), readAndAnalyseMs:percentiles([11,11])} as VisionStats;
-    const list = checks({...getDiagnostics(), videos:[{source:"archivo",hands:0,conflicts:0,score:null,stats}]});
+    const list = checks({...getDiagnostics(), videos:[{source:"archivo",hands:0,conflicts:0,doubts:0,score:null,stats}]});
     expect(list.find((c)=>c.name.startsWith("Copia y análisis"))).toMatchObject({value:"11 ms",ok:true});
   });
 });

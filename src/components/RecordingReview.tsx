@@ -6,12 +6,14 @@ import { loadDemo, recordVideoRun } from "@/diagnostics/full-test";
 import { reportError, update } from "@/diagnostics/store";
 import { keepAwake } from "@/diagnostics/wake-lock";
 import { AnalysisCancelled, analyseVideo, type AnalysisJob } from "@/vision/client";
-import type { AmountEvent, HandRecord } from "@/vision/hand-tracker";
+import { doubtsOf, fixCard, playing, type AmountEvent, type HandRecord } from "@/vision/hand-tracker";
 import { actionPhrase, decisionsOf, placeName, type PlayedDecision } from "@/vision/decisions";
 import { HERO } from "@/vision/table-line";
-import { SLOTS } from "@/shared/cards";
 import { CardFace } from "./CardFace";
+import { CardPicker } from "./CardPicker";
+import { HandCards, usedBut } from "./HandCards";
 import { HandPlayer } from "./HandPlayer";
+import { cardsAt, recordOf, ReviewAll, withTables } from "./leaks/ReviewAll";
 import { draftFrom, type SpotDraft } from "./strategy/SpotAnalyzer";
 import { EMPTY_SITUATION, type Situation } from "./Trainer";
 
@@ -37,7 +39,7 @@ export function situationAt(hand: HandRecord, count: number): Situation {
   const stack = inForce(hand.stacks);
   return {
     cards: cardsAt(hand, count),
-    review: { pot, stack, conflicts: hand.conflicts, confirmed: false },
+    review: { pot, stack, conflicts: hand.conflicts + doubtsOf(hand, count).length, confirmed: false },
     table: {
       ...EMPTY_SITUATION.table,
       toCall: 0,
@@ -47,11 +49,12 @@ export function situationAt(hand: HandRecord, count: number): Situation {
   };
 }
 
-const cardsAt = (hand: HandRecord, count: number) =>
-  Object.fromEntries(SLOTS.map((s, i) => [s, (i < 2 ? hand.hero?.[i] : hand.board.slice(0, count)[i - 2]) ?? null])) as Situation["cards"];
+/** Un momento en el que esa carta ya se veía. */
+const timeOf = (hand: HandRecord, slot: number) => (slot < 2 ? hand.start : (hand.streets.find((s) => s.cards >= slot - 1)?.time ?? hand.start)) + 0.5;
 
 /** Mesa, acciones y decisiones propias de una mano. */
-function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: HandRecord[]; onDecide: (d: PlayedDecision) => void }) {
+function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: HandRecord[]; onDecide: (d: PlayedDecision) => Promise<void> }) {
+  const [opening, setOpening] = useState(false);
   const t = hand.table;
   if (!t) return null;
   const say = (n: number) => amount.format(n);
@@ -67,11 +70,11 @@ function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: Hand
       {t.shown.length > 0 && <p className="flex flex-wrap items-center gap-2">{t.shown.map((s) => <span key={s.seat} className="flex items-center gap-1">{placeName(t, s.seat)}: {s.cards.map((c) => <CardFace key={c} card={c} small />)}</span>)}</p>}
       {t.winners.length > 0 && <p className="text-muted">{t.winners.map((w) => `${w.seat === HERO ? "Te llevas" : `${placeName(t, w.seat)} se lleva`} ${say(w.amount)}`).join(". ")}.</p>}
       {t.problems.length > 0 && <p className="text-warn">{t.problems.join(". ")}. Compruébalo en el video.</p>}
-      {typeof decisions === "string" ? hand.hero && !t.problems.length && <p className="text-xs text-muted">{decisions}</p> : (
+      {typeof decisions === "string" ? playing(hand) && !t.problems.length && <p className="text-xs text-muted">{decisions}</p> : (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="w-full text-xs text-muted">Pensar una de tus decisiones:</span>
+          <span role={opening ? "status" : undefined} className="w-full text-xs text-muted">{opening ? "Buscando los rangos de esa mesa…" : "Pensar una de tus decisiones:"}</span>
           {decisions.map((d, i) => (
-            <button key={i} type="button" onClick={() => onDecide(d)} className="min-h-11 rounded-lg bg-accent px-3 font-semibold text-felt">{STREETS[d.street]}: {PLAYED[d.played.kind]}</button>
+            <button key={i} type="button" disabled={opening} onClick={() => { setOpening(true); void onDecide(d).finally(() => setOpening(false)); }} className="min-h-11 rounded-lg bg-accent px-3 font-semibold text-felt disabled:bg-muted">{STREETS[d.street]}: {PLAYED[d.played.kind]}</button>
           ))}
         </div>
       )}
@@ -79,10 +82,13 @@ function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: Hand
   );
 }
 
-export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation) => void; onDecide: (d: SpotDraft) => void }) {
+export function RecordingReview({ onStudy, onDecide, onLeaks }: { onStudy: (s: Situation) => void; onDecide: (d: SpotDraft) => void; onLeaks: () => void }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [hands, setHands] = useState<HandRecord[]>([]);
   const [source, setSource] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ start: number; slot: number } | null>(null);
+  /** Cuándo empezó la grabación, para saber de qué sesión es; null en la demostración. */
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const job = useRef<AnalysisJob | null>(null);
   const video = useRef<HTMLVideoElement>(null);
 
@@ -93,6 +99,7 @@ export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation)
   const start = async (load: () => Promise<Blob>, demo: boolean) => {
     setHands([]);
     setSource(null);
+    setEdit(null);
     setStatus({ kind: "running", time: 0, duration: 0, speed: 0 });
     const release = await keepAwake();
     try {
@@ -106,9 +113,11 @@ export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation)
       const { hands: found, stats } = await current.result;
       const score = demo ? scoreDemo(found) : null;
       setHands(found);
+      // El archivo se cierra al terminar de grabar.
+      setStartedAt(demo ? null : Math.min(Date.now(), file instanceof File ? file.lastModified : Date.now()) - 1000 * stats.video.duration);
       setSource(URL.createObjectURL(file));
       setStatus({ kind: "done", seconds: stats.elapsedMs / 1000, demo: score });
-      recordVideoRun({ source: demo ? "demo" : "archivo", hands: found.length, conflicts: found.reduce((n, h) => n + h.conflicts, 0), stats, score });
+      recordVideoRun({ source: demo ? "demo" : "archivo", hands: found.length, conflicts: found.reduce((n, h) => n + h.conflicts, 0), doubts: found.reduce((n, h) => n + doubtsOf(h).length, 0), stats, score });
     } catch (error) {
       if (error instanceof AnalysisCancelled) return setStatus({ kind: "idle" });
       reportError("video", error);
@@ -124,8 +133,19 @@ export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation)
     video.current.scrollIntoView({ block: "center" });
   };
 
+  const editing = edit && hands.find((h) => h.start === edit.start);
+  const doubts = hands.reduce((n, h) => n + doubtsOf(h).length, 0);
+
   return (
     <div className="flex flex-col gap-4">
+      {editing && (
+        <CardPicker
+          used={usedBut(editing, edit.slot)}
+          current={editing.evidence[edit.slot]?.card ?? null}
+          onPick={(c) => { setHands(hands.map((h) => (h === editing ? fixCard(h, edit.slot, c) : h))); setEdit(null); }}
+          onClose={() => setEdit(null)}
+        />
+      )}
       <section className="flex flex-col gap-3 rounded-2xl bg-panel p-5">
         <h2 className="text-lg font-semibold">Revisar una grabación</h2>
         <p className="text-sm text-muted">
@@ -161,10 +181,12 @@ export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation)
         {status.kind === "done" && (
           <p role="status" className="text-sm">
             {hands.length ? `${hands.length} ${hands.length === 1 ? "mano encontrada" : "manos encontradas"} en ${amount.format(status.seconds)} s.` : "No se encontró ninguna mano en el video."}
+            {doubts > 0 && ` ${doubts === 1 ? "Hay una carta dudosa, marcada" : `Hay ${doubts} cartas dudosas, marcadas`}: confírmala${doubts === 1 ? "" : "s"} antes de analizar.`}
             {status.demo && ` Cartas correctas: ${status.demo.cardsCorrect} de ${status.demo.cardsExpected}. Acciones: ${status.demo.actionsCorrect} de ${status.demo.actionsExpected}.`}
           </p>
         )}
       </section>
+      {status.kind === "done" && hands.length > 0 && <ReviewAll key={source} hands={hands} startedAt={startedAt} onDone={onLeaks} />}
       {source && <HandPlayer src={source} hands={hands} videoRef={video} />}
       <ol className="flex flex-col gap-3" aria-label="Manos">
         {hands.map((h, i) => (
@@ -177,13 +199,8 @@ export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation)
               )}
               {h.pots.length > 0 && <span>Bote máximo: {amount.format(Math.max(...h.pots.map((p) => p.value)))}</span>}
             </div>
-            <div className="flex flex-wrap items-center gap-1">
-              {h.hero ? h.hero.map((c) => <CardFace key={c} card={c} small />) : <span className="text-sm text-muted">Sin cartas propias</span>}
-              <span className="w-3" />
-              {h.board.map((c) => <CardFace key={c} card={c} small />)}
-            </div>
-            {h.conflicts > 0 && <p className="text-sm text-warn">Lectura dudosa: compruébala en el video.</p>}
-            <HandLine hand={h} earlier={hands.slice(0, i)} onDecide={(d) => onDecide(draftFrom(d, cardsAt(h, d.street)))} />
+            <HandCards hand={h} onEdit={status.kind === "running" ? undefined : (slot) => { seek(timeOf(h, slot)); setEdit({ start: h.start, slot }); }} />
+            <HandLine hand={h} earlier={hands.slice(0, i)} onDecide={(d) => withTables(d, h).catch(() => d).then((x) => onDecide({ ...draftFrom(x, cardsAt(h, d.street)), record: startedAt === null ? undefined : recordOf(h, d.time, startedAt) }))} />
             {h.hero && (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted">Solo equity:</span>

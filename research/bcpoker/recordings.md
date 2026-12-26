@@ -78,6 +78,7 @@ El color de los dorsos cambia según quién reduzca la imagen: FFmpeg los deja c
 | Texto tapado o cortado | Se rechaza el importe |
 | Cortina o ventana encima | La mano se retoma si vuelve en 20 s con las mismas cartas |
 | Ventana final con cartas | Está fuera de las zonas de lectura |
+| Emoji o aviso sobre una carta | Cuenta como carta sin leer, no como hueco vacío: baja su confianza o se marca |
 | Emoji o aviso sobre un asiento | Las cartas de un rival solo cuentan como retiradas si no vuelven a verse |
 | Etiqueta de «pasar» no vista | Se deduce del orden de turnos |
 | Importe redondeado | Se ajusta con el bote cuando este es exacto |
@@ -112,6 +113,21 @@ Plantillas aprendidas solo con v1 hasta 8:09 (y el símbolo `$`, tomado de v2 an
 Las 21 lecturas sueltas erróneas son el flop apilado; el estabilizador las elimina todas.
 
 Con las manos reservadas y el video reducido hasta 360 px de ancho no hubo ninguna carta ni importe erróneo, solo rechazos (`benchmarks/robustness-results.json`).
+
+### Confianza por carta
+
+Cada carta lleva la parte de los fotogramas en los que se leyó igual, con la regla de sucesión de Laplace: (coincidencias + 1) / (fotogramas con carta + 2). Por debajo del 90 % se marca como dudosa y la mano no se analiza hasta confirmarla con un toque.
+
+| Medida | Desarrollo | Reservadas |
+| --- | --- | --- |
+| Cartas bien leídas | 48/48 | 37/37 |
+| Marcadas como dudosas sin necesidad | 0 | 2, tapadas en parte por la ventana de eliminación |
+| Confianza más baja | 95 % | 74 % |
+| Tapadas a propósito: marcadas / perdidas en silencio | 48 / 0 | 37 / 0 |
+
+La segunda parte tapa con un círculo opaco el índice de una zona durante todo el video, zona por zona. Antes de este cambio, una carta tapada se tomaba por un hueco vacío y desaparecía sin avisar. El umbral que separa las dos cosas (30 % de la zona con papel de carta) se fijó con las manos de desarrollo: con carta nunca baja del 65 % y sin ella no llega al 15 %.
+
+Estropeando a propósito las cartas anotadas (menos resolución, ruido, luz, zona desplazada), 5.200 lecturas aceptadas salieron todas correctas. El riesgo de este lector no es confundir una carta, sino no verla: por eso se vigila eso.
 
 ### Mesa y acciones
 

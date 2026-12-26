@@ -35,6 +35,84 @@ it("contra un rival: decide primero el usuario y después se explica la jugada",
   await expect.poll(async () => (await options.count()) + (await page.getByTestId("profile").count()), { timeout: 60_000 }).toBeGreaterThan(0);
 }, 180_000);
 
+it("las tablas preflop enseñan cada puesto y cada línea, y se pueden practicar", async () => {
+  await app.section("Preflop").click();
+  const tables = page.getByRole("region", { name: "Tablas preflop" });
+  await tables.getByRole("button", { name: "Torneo, 40 ciegas" }).click();
+  const cell = (hand: string) => tables.getByRole("button", { name: new RegExp(`^${hand}: `) });
+  await cell("AKs").waitFor();
+  expect(await cell("AA").getAttribute("aria-label")).toMatch(/^AA: retirarse 0\s%, subir a 2,1 100\s%/);
+  await tables.getByLabel("Tu puesto").selectOption({ label: "Ciega grande" });
+  await tables.getByLabel("Qué ha pasado").selectOption({ label: "Sube el botón" });
+  // Contra el botón se defiende con más manos que contra el primero en hablar.
+  const defends = async () => {
+    const text = await tables.getByTestId("preflop-legend").textContent();
+    return 100 - Number(/Retirarse ([\d,]+)\s%/.exec(text!)![1].replace(",", "."));
+  };
+  const wide = await defends();
+  await tables.getByLabel("Qué ha pasado").selectOption({ label: "Sube UTG" });
+  expect(await defends()).toBeLessThan(wide);
+  await page.getByRole("button", { name: "Practicar", exact: true }).click();
+  await tables.getByRole("group", { name: "Tu jugada" }).getByRole("button").first().click();
+  expect(await tables.getByTestId("drill-verdict").textContent()).toMatch(/^(Bien|Cuesta \d|Casi nadie)/);
+  await tables.getByRole("button", { name: "Siguiente" }).click();
+  expect(await tables.getByTestId("drill-verdict").count()).toBe(0);
+}, 60_000);
+
+it("resuelve mi mesa con premios en el dispositivo", async () => {
+  await page.getByRole("button", { name: "Mi mesa" }).click();
+  const mine = page.getByRole("region", { name: "Mi mesa" });
+  await mine.getByLabel("Jugadores").selectOption("4");
+  await mine.getByLabel("Todos con").fill("15");
+  await mine.getByRole("button", { name: "Resolver mi mesa" }).click();
+  await mine.getByTestId("preflop-legend").waitFor({ timeout: 90_000 });
+  expect(await mine.getByRole("button", { name: /^AA: retirarse 0\s%/ }).count()).toBe(1);
+}, 120_000);
+
+it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
+  await page.getByRole("button", { name: "En vivo" }).click();
+  const live = page.getByRole("dialog", { name: "Modo en vivo" });
+  expect(await live.textContent()).toContain("donde se permita ayuda");
+  await live.getByRole("group", { name: "Torneo" }).getByRole("button", { name: "100" }).click();
+  const tap = async (...cards: string[]) => {
+    for (const c of cards) await live.getByRole("button", { name: `${c.slice(0, -1)} de ${SUITS[c.slice(-1)]}`, exact: true }).click();
+  };
+  const fits = () => live.evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]);
+  // Soy el botón mientras no diga otra cosa.
+  await tap("As", "Kh");
+  expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si nadie ha entradoSube a 2,3/);
+  await live.getByRole("group", { name: "Él" }).getByRole("button", { name: "CO" }).click();
+  expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si sube CO/);
+  await live.getByLabel("Antes del flop").selectOption({ label: "Sube, resubo y paga" });
+  expect(await fits()).toEqual([0, 0]);
+  await tap("Kd", "8c", "3s");
+  // Primero la jugada, sin cifra; después la cifra, en el mismo sitio.
+  await live.getByTestId("live-verdict").waitFor({ timeout: 30_000 });
+  expect(await live.getByTestId("live-verdict").textContent()).toMatch(/^(Pasa|Apuesta|Sube|Paga|All-in|Tira)/);
+  expect(await live.getByTestId("pace").textContent()).toMatch(/(Jugada en|tardó) \d/);
+  expect(await fits()).toEqual([0, 0]);
+  await expect.poll(() => live.getByTestId("pace").textContent(), { timeout: 150_000 }).toContain("Cifras en");
+  await live.getByRole("button", { name: "Sigue la mano" }).click();
+  await live.getByRole("group", { name: "Cómo acabó la calle" }).getByRole("button").first().click();
+  await tap("2h");
+  await live.getByTestId("live-verdict").waitFor({ timeout: 30_000 });
+  // En la mano siguiente hablo un puesto antes.
+  await live.getByRole("button", { name: "Otra mano" }).click();
+  expect(await live.getByRole("group", { name: "Yo" }).getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("CO");
+  await live.getByRole("button", { name: "Salir" }).click();
+  expect(await live.count()).toBe(0);
+}, 240_000);
+
+it("lo decidido queda en el registro de fugas, solo en este dispositivo", async () => {
+  await app.section("Fugas").click();
+  const leaks = page.getByRole("region", { name: "Tus fugas" });
+  // La decisión contra el rival y la de la práctica preflop.
+  expect(await leaks.getByTestId("leaks-total").textContent()).toMatch(/1 decisión.*fuera de la cuenta|2 decisiones en 1 sesión/);
+  await leaks.getByRole("button", { name: "Borrar el registro" }).click();
+  await leaks.getByRole("button", { name: "Borrar las 2" }).click();
+  expect(await leaks.textContent()).toContain("Todavía no he visto ninguna decisión tuya");
+}, 30_000);
+
 it("analiza una jugada propia con su línea y la relaciona con lo que ha hecho el rival", async () => {
   await app.section("Calculadora").click();
   await page.getByRole("button", { name: "Jugada completa" }).click();
@@ -67,7 +145,8 @@ it("analiza una jugada propia con su línea y la relaciona con lo que ha hecho e
 }, 180_000);
 
 it("resuelve all-in o fold con todos los puestos", async () => {
-  await app.section("All-in o fold").click();
+  await app.section("Preflop").click();
+  await page.getByRole("button", { name: "All-in", exact: true }).click();
   await page.getByRole("button", { name: "Mesa completa" }).click();
   await page.getByRole("button", { name: /^Carta 1/ }).click();
   for (const c of ["As", "Kh"]) await pickCard(c);

@@ -13,6 +13,8 @@ export interface VisionStats {
   path: ReadPath;
   /** Mediana de lectura por cada vía durante la calibración. */
   pathMs: Record<ReadPath, number | null>;
+  /** Diferencia media de color entre las dos vías, de 255. Si es grande se lee por CPU aunque sea más lenta. */
+  pathDrift: number;
   waitMs: Percentiles | null;
   readMs: Percentiles | null;
   analyseMs: Percentiles | null;

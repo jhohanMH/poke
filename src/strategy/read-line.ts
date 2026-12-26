@@ -1,5 +1,5 @@
 import type { Card } from "@/shared/cards";
-import { effortFor, situationFor } from "@/solver/effort";
+import { effortFor, situationFor, type Pace } from "@/solver/effort";
 import type { Decision, Solution } from "@/solver/situation";
 import type { Thinker } from "@/solver/thinker";
 import { matchMove } from "@/solver/verdict";
@@ -94,7 +94,9 @@ export function mixOf(weights: ArrayLike<number>, board: readonly Card[], dead: 
 
 export interface LineOptions {
   progress?: Progress;
-  /** Tiempo máximo por calle, en ms. */
+  /** `rough` contesta en poco tiempo qué jugada es mejor, sin cifras. */
+  pace?: "figure" | "rough";
+  /** Tiempo para contestar, en ms, contando las calles que haya que releer. */
   budget?: number;
   /** Solo hace falta saber cómo sigue la mano, no estudiar una decisión mía. */
   quick?: boolean;
@@ -105,7 +107,8 @@ export interface LineOptions {
  * y cada acción observada pesa cada mano por la frecuencia con la que el equilibrio la juega así. Una
  * pequeña parte de las acciones se da por fuera de guion: nadie juega como un solver.
  */
-export async function readLine(input: SpotInput, thinker: Thinker, { progress, budget, quick = false }: LineOptions = {}): Promise<Reading> {
+export async function readLine(input: SpotInput, thinker: Thinker, { progress, pace = "figure", budget, quick = false }: LineOptions = {}): Promise<Reading> {
+  const began = performance.now();
   const { hero, seat, board, from, line } = input;
   if (line.length !== board.length - from + 1) throw new RangeError("La línea no cuadra con las cartas comunes");
   if (new Set([...hero, ...board]).size !== hero.length + board.length) throw new RangeError("Hay cartas repetidas");
@@ -131,8 +134,13 @@ export async function readLine(input: SpotInput, thinker: Thinker, { progress, b
     for (const w of weights) prune(w, w === weights[seat] ? id : -1);
     if (!weights[1 - seat].some((x, i) => x > 0 && ![COMBO_A[i], COMBO_B[i]].some((c) => hero.includes(c)))) throw new RangeError("Al rival no le queda ninguna mano posible con ese rango");
     const past = !last || quick;
-    const situation = situationFor({ board: cards, ranges: weights, pot, stack, observed: line[s], initiative, past });
-    const solution = await thinker.solve(situation, { ...effortFor(situation, past), budget, progress: (done) => progress?.({ label: past ? "leer" : "resolver", street, done }) });
+    const how: Pace = past && pace === "figure" ? "past" : pace;
+    const situation = situationFor({ board: cards, ranges: weights, pot, stack, observed: line[s], initiative, pace: how, past });
+    // Lo que queda se reparte entre las calles que faltan.
+    const share = budget === undefined ? undefined : Math.max(100, (budget - (performance.now() - began)) / (line.length - s));
+    const { group: apart, ...effort } = effortFor(situation, how);
+    const solution = (past ? thinker.recall(situation, line[s], id, pace === "rough") : null)
+      ?? await thinker.solve(situation, { ...effort, budget: share, thin: apart ? { seat, hero: id } : undefined, progress: (done) => progress?.({ label: past ? "leer" : "resolver", street, done }) });
     stats.push({ street, iterations: solution.iterations, error: solution.error, ms: solution.ms });
 
     const group = groupIn(cards);
@@ -146,10 +154,17 @@ export async function readLine(input: SpotInput, thinker: Thinker, { progress, b
       const dead: readonly Card[] = who === seat ? [] : hero;
       const [all, kept] = [emptyMix(), emptyMix()];
       let [reached, chosen] = [0, 0];
-      decision.id.forEach((c, i) => {
-        if (dead.includes(COMBO_A[c]) || dead.includes(COMBO_B[c])) return;
-        const x = weights[who][c];
-        const y = x * decision.play[move][i];
+      // Una mano agrupada se juega como la que la representa.
+      const place = new Map(Array.from(decision.id, (c, i) => [c, i]));
+      const reps = solution.thin?.reps[who];
+      const plays = (c: number) => {
+        const i = weights[who][c] > 0 ? place.get(reps ? reps[c] : c) : undefined;
+        return i === undefined ? null : decision.play[move][i];
+      };
+      weights[who].forEach((x, c) => {
+        const p = plays(c);
+        if (p === null || dead.includes(COMBO_A[c]) || dead.includes(COMBO_B[c])) return;
+        const y = x * p;
         all[group(c)] += x;
         kept[group(c)] += y;
         reached += x;
@@ -167,7 +182,10 @@ export async function readLine(input: SpotInput, thinker: Thinker, { progress, b
       rarest = Math.min(rarest, share);
       const { slip } = ASSUMPTIONS;
       const next = new Float64Array(1326);
-      decision.id.forEach((c, i) => (next[c] = weights[who][c] * ((1 - slip) * decision.play[move][i] + slip * share)));
+      weights[who].forEach((x, c) => {
+        const p = plays(c);
+        if (p !== null) next[c] = x * ((1 - slip) * p + slip * share);
+      });
       weights = who === 0 ? [next, weights[1]] : [weights[0], next];
       const m = decision.moves[move];
       invested[who] = m.kind === "call" ? invested[1 - who] : Math.max(invested[who], m.to);

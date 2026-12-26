@@ -24,6 +24,7 @@ class RemoteArm implements Arm {
     });
   }
   load = (job: Load) => this.ask<void>({ type: "load", job });
+  plan = (horizon: number) => this.ask<void>({ type: "plan", horizon });
   step = (step: Step) => this.ask<Reply>({ type: "step", step });
   report = () => this.ask<Float32Array>({ type: "report" });
   stop = () => this.worker.terminate();

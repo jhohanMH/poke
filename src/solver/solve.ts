@@ -22,6 +22,8 @@ export interface Reply {
 /** Quien hace una parte del cálculo: el propio hilo o un worker. */
 export interface Arm {
   load(job: Load): Promise<void>;
+  /** Cambia las vueltas previstas sin perder las dadas. */
+  plan(horizon: number): Promise<void>;
   step(step: Step): Promise<Reply>;
   report(): Promise<Float32Array>;
   stop(): void;
@@ -32,6 +34,9 @@ export class LocalArm implements Arm {
   async load({ input, horizon, share, of }: Load) {
     this.engine ??= await Engine.create();
     this.engine.load(input, horizon, share, of);
+  }
+  async plan(horizon: number) {
+    this.engine!.plan(horizon);
   }
   async step({ close, open }: Step): Promise<Reply> {
     const value = close ? this.engine!.close(close.me, close.pass, close.lines) : 0;
@@ -54,11 +59,22 @@ export interface SolveOptions {
   /** Vueltas como mucho, para comprobar lo mismo sin depender de lo rápido que sea el equipo. */
   most?: number;
   progress?: (done: number) => void;
+  /** Solo hace falta saber qué jugada es mejor: pocas vueltas y ninguna cifra. */
+  rough?: boolean;
+  /** Para dejarlo a medias si ya nadie espera la respuesta. */
+  signal?: { readonly aborted: boolean };
+}
+
+export class Aborted extends Error {
+  constructor() {
+    super("Cálculo interrumpido");
+  }
 }
 
 /** Momentos en los que se fotografían los EV para ver si siguen moviéndose. */
 const SHOTS = [0.6, 0.8, 1];
-const LEAST = 30;
+/** Vueltas mínimas aunque no quepan en el tiempo pedido: con 12, hacer caso al veredicto rápido costaba diez veces más. */
+export const LEAST = { rough: 20, whole: 30 } as const;
 const EXTRA = 2;
 /**
  * Hay dos formas de medir una jugada: seguir después la estrategia media, o jugar lo mejor contra la
@@ -93,7 +109,7 @@ export async function solve(arms: readonly Arm[], situation: Situation, { stress
   if (!stress) return run(arms, situation, { ...rest, budget, progress });
   const half = budget === undefined ? undefined : budget / 2;
   const main = await run(arms, situation, { ...rest, budget: half, progress: (x) => progress?.(x / 2) });
-  const other = await run(arms, shaken(situation), { iterations: main.iterations, budget: half, progress: (x) => progress?.((1 + x) / 2) });
+  const other = await run(arms, shaken(situation), { iterations: main.iterations, signal: rest.signal, budget: half, progress: (x) => progress?.((1 + x) / 2) });
   for (const [node, d] of main.decisions) {
     const { ev } = other.decisions.get(node)!;
     d.sway.forEach((sway, m) => sway.forEach((_, i) => (sway[i] = Math.abs(d.ev[m][i] - ev[m][i]))));
@@ -105,14 +121,14 @@ export async function solve(arms: readonly Arm[], situation: Situation, { stress
  * Resuelve una situación entre varios. Todos llevan la misma calle de partida y cada uno unas cartas
  * siguientes; en cada media vuelta suman lo que vale cada línea.
  */
-async function run(all: readonly Arm[], situation: Situation, { iterations, budget, most = iterations, progress }: SolveOptions): Promise<Solution> {
+async function run(all: readonly Arm[], situation: Situation, { iterations, budget, most = iterations, progress, rough = false, signal }: SolveOptions): Promise<Solution> {
   const start = performance.now();
   // En el river no quedan cartas que repartir.
   const arms = situation.board.length === 5 ? all.slice(0, 1) : all;
   const input = encode(situation);
-  const load = (horizon: number) => Promise.all(arms.map((a, share) => a.load({ input, horizon, share, of: arms.length })));
   let pending: Step["close"];
   const pass = async (me: 0 | 1, kind: Pass): Promise<number> => {
+    if (signal?.aborted) throw new Aborted();
     const close = pending;
     const replies = await Promise.all(arms.map((a) => a.step({ close, open: { me, pass: kind } })));
     const lines = replies[0].lines!;
@@ -127,15 +143,29 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
   };
 
   let total = Math.min(iterations, most);
-  await load(total);
-  if (budget !== undefined) {
-    // Dos vueltas de prueba dicen cuántas caben; el descuento del motor depende de ese número.
-    for (let i = 0; i < 2; i++) for (const me of [0, 1] as const) await pass(me, TRAIN);
+  let done = 0;
+  const train = async () => {
+    for (const me of [0, 1] as const) await pass(me, TRAIN);
+    done++;
+  };
+  await Promise.all(arms.map((a, share) => a.load({ input, horizon: total, share, of: arms.length })));
+  /** Vueltas que caben según lo que han tardado las últimas. Al final hay que evaluar, que cuesta como otras tres. */
+  const fit = async (from: number, since: number) => {
     await settle();
     const now = performance.now();
-    const each = (now - start) / 3;
-    total = Math.max(LEAST, Math.min(total, Math.floor((budget - (now - start)) / each) - 4));
-    await load(total);
+    const more = Math.floor((budget! - (now - start)) / ((now - since) / (done - from))) - (rough ? 3 : 8);
+    total = Math.max(rough ? LEAST.rough : LEAST.whole, done, Math.min(iterations, most, done + more));
+    await Promise.all(arms.map((a) => a.plan(total)));
+  };
+  if (budget !== undefined) {
+    const ready = performance.now();
+    await train();
+    await train();
+    await fit(0, ready);
+    // Las primeras vueltas son las más lentas, porque el navegador aún está optimizando el motor: se vuelve a contar.
+    const [at, since] = [done, performance.now()];
+    while (done < total / 2) await train();
+    if (done > at) await fit(at, since);
   }
 
   const look = async (kind: Pass) => {
@@ -147,19 +177,18 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
   };
   const shots: Map<number, Decision>[] = [];
   let error = Infinity;
-  let done = 0;
-  const targets = SHOTS.map((at) => Math.round(at * total));
+  const targets = (rough ? SHOTS.slice(-1) : SHOTS).map((at) => Math.round(at * total));
   for (let k = 0; k < targets.length; k++) {
-    for (; done < targets[k]; done++) {
-      for (const me of [0, 1] as const) await pass(me, TRAIN);
-      if (done % 5 === 4) progress?.(Math.min(1, (done + 1) / total));
+    while (done < targets[k]) {
+      await train();
+      if (done % 5 === 0) progress?.(Math.min(1, done / total));
     }
     const before = error;
     const { sum, decisions } = await look(BEST);
     error = (sum - situation.pot) / 2 / situation.pot;
     shots.push(decisions);
     // El error debería bajar siempre; si al final sube, se sigue un poco más en lugar de dar eso por bueno.
-    if (k === targets.length - 1 && error > before && targets.length < SHOTS.length + EXTRA && budget === undefined) targets.push(Math.round(done * 1.25));
+    if (!rough && k === targets.length - 1 && error > before && targets.length < SHOTS.length + EXTRA && budget === undefined) targets.push(Math.round(done * 1.25));
   }
   const decisions = shots[shots.length - 1];
   const { decisions: plain } = await look(AVERAGE);
@@ -168,11 +197,11 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
     d.ev.forEach((ev, m) => {
       const mean = plain.get(node)!.ev[m];
       for (let i = 0; i < ev.length; i++) {
-        const moved = Math.max(...before.map((b) => Math.abs(b.ev[m][i] - ev[i])));
+        const moved = before.reduce((x, b) => Math.max(x, Math.abs(b.ev[m][i] - ev[i])), 0);
         d.doubt[m][i] = Math.max(moved, Math.abs(ev[i] - mean[i]) / GAP);
         if (d.play[m][i] > USED) ev[i] = mean[i];
       }
     });
   }
-  return { situation, decisions, error, iterations: done, cut: done < iterations, stress: false, ms: performance.now() - start };
+  return { situation, decisions, error, iterations: done, rough, thin: null, cut: done < iterations, stress: false, ms: performance.now() - start };
 }

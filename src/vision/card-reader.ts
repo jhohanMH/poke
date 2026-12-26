@@ -5,9 +5,10 @@ import { InkMap, TemplateSet, type Blob } from "./glyph";
 export interface CardReading {
   /** null: hueco vacío, dorso, carta en movimiento o lectura dudosa. */
   card: Card | null;
-  /** Hay una carta boca arriba y quieta, aunque no se haya podido identificar. */
+  /** Hay una carta boca arriba, aunque algo la tape o no se haya podido identificar. */
   present: boolean;
   dimmed: boolean;
+  /** Parecido con la plantilla de la peor de sus tres partes. */
   confidence: number;
 }
 
@@ -20,6 +21,13 @@ export interface CardGlyphs {
 }
 
 export const EMPTY: CardReading = { card: null, present: false, dimmed: false, confidence: 0 };
+/**
+ * Parte de la zona con papel de carta a partir de la cual hay una, aunque no se lea. En las manos de
+ * desarrollo, con carta nunca baja del 65 % y sin ella no llega al 15 %.
+ */
+const COVERED = 0.3;
+/** Parte de verde lima que delata un dorso: ahí no hay nada que leer. */
+const BACK = 0.05;
 
 /** Umbrales fijados con las manos de desarrollo; ver research/bcpoker/recordings.md. */
 export const MIN_SCORE = 0.85;
@@ -66,6 +74,22 @@ function paperLevel(px: Pixels, t: Tile): number {
   };
   if (edge(X + 4, Y + 100, Y + H - 10) < 0.9 || edge(X + W - 7, Y + 10, Y + 80) < 0.9) return 0;
   return level;
+}
+
+/** Distingue una carta tapada, cortada o girando de un hueco vacío. Confundirlas borraría la carta sin avisar. */
+function glimpse({ data, width }: Pixels, t: Tile): CardReading {
+  let [n, bright, dark, lime] = [0, 0, 0, 0];
+  for (let y = Y + 2; y < Y + H - 2; y += 4)
+    for (let x = X + 2; x < X + W - 2; x += 4, n++) {
+      const p = ((t.y + y) * width + t.x + x) * 4;
+      const [r, g, b] = [data[p], data[p + 1], data[p + 2]];
+      const min = Math.min(r, g, b);
+      if (Math.max(r, g, b) - min < 24 && min > 105) {
+        if (min > 190) bright++;
+        else dark++;
+      } else if (g > 140 && r > 0.55 * g && r <= g + 6 && b < 0.66 * g) lime++;
+    }
+  return bright + dark >= COVERED * n && lime < BACK * n ? { card: null, present: true, dimmed: dark > bright, confidence: 0 } : EMPTY;
 }
 
 export function extractGlyphs(px: Pixels, t: Tile): CardGlyphs | null {
@@ -130,7 +154,7 @@ export class CardReader {
 
   read(px: Pixels, tile: Tile): CardReading {
     const g = extractGlyphs(px, tile);
-    return g ? this.classify(g) : EMPTY;
+    return g ? this.classify(g) : glimpse(px, tile);
   }
 
   classify(g: CardGlyphs): CardReading {

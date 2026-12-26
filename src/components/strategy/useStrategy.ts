@@ -41,12 +41,17 @@ export function useStrategy(onMessage: (message: StrategyResponse) => void) {
     }
     worker.current.postMessage(request);
   };
-  return { send, cancel, step };
+  /** El motor tarda un momento en arrancar: conviene pedirlo antes de la primera pregunta. */
+  const warm = () => {
+    if (!worker.current) send({ type: "warm" });
+  };
+  return { send, cancel, step, warm };
 }
 
 const STREETS: Record<number, string> = { 3: "flop", 4: "turn", 5: "river" };
 export function stepText(step: StrategyStep | null): string {
   if (!step) return "Preparando el cálculo…";
+  if (step.label === "mesa") return "Resolviendo la mesa…";
   const street = STREETS[step.street];
   return step.label === "leer" ? `Releyendo el ${street}…` : step.label === "resolver" ? `Resolviendo el ${street}…` : "Comparando tus jugadas…";
 }

@@ -1,7 +1,7 @@
 import type { Move } from "@/strategy/betting";
 import type { Note } from "@/strategy/protocol";
 import type { RangeSpec } from "@/strategy/ranges";
-import type { HandRecord } from "./hand-tracker";
+import { doubtsOf, playing, type HandRecord } from "./hand-tracker";
 import { HERO, type TableAction, type TableHand } from "./table-line";
 
 /** Una decisión propia de la grabación, lista para analizar. Importes en ciegas grandes. */
@@ -16,6 +16,8 @@ export interface PlayedDecision {
   line: Move[][];
   /** Quien apostó o subió por última vez antes de esa calle, si sigue en la mano. */
   initiative: 0 | 1 | null;
+  /** Asientos de la mesa que juegan la mano, por orden de actuación. */
+  seats: readonly [number, number];
   /** Lo que hice de verdad. */
   played: Move;
   ranges: readonly [RangeSpec, RangeSpec];
@@ -100,7 +102,7 @@ function foldsOf(seat: number, tables: readonly (TableHand | null | undefined)[]
  */
 export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = []): PlayedDecision[] | string {
   const t = hand.table;
-  if (!t || !hand.hero) return "No se pudo seguir la mesa en esta mano.";
+  if (!t || !playing(hand)) return "No se pudo seguir la mesa en esta mano.";
   if (t.problems.length) return `La línea tiene huecos: ${t.problems.join(". ").toLowerCase()}.`;
   const start = t.streets.find((s) => s.players.length === 2 && s.players.some((p) => p.seat === HERO));
   if (!start) return t.streets.some((s) => s.players.some((p) => p.seat === HERO)) ? "Hubo más de un rival hasta el final. El análisis de línea es mano a mano." : "Tu mano no llegó al flop.";
@@ -133,7 +135,7 @@ export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = [
       if (a.seat === HERO)
         out.push({
           street: s.street as 3 | 4 | 5, time: a.time, from: start.street as 3 | 4 | 5, seat, pot: bb(start.pot), stack: bb(stack),
-          line: line.map((l) => [...l]), initiative, played: move, ranges: assumed(t, first.seat, second.seat), notes: foldsOf(villain, earlier.map((h) => h.table)), blind,
+          line: line.map((l) => [...l]), initiative, seats: [first.seat, second.seat], played: move, ranges: assumed(t, first.seat, second.seat), notes: foldsOf(villain, earlier.map((h) => h.table)), blind,
           story: raiser ? `${raiser.seat === HERO ? "Subiste tú" : raiser.seat === villain ? "Subió él" : "Subió otro jugador"} antes del flop` : "Nadie subió antes del flop",
         });
       line[line.length - 1].push(move);
@@ -142,5 +144,8 @@ export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = [
     left -= top;
     if (left <= 1e-9) break;
   }
-  return out.length ? out : "No te tocó decidir nada después del flop.";
+  if (!out.length) return "No te tocó decidir nada después del flop.";
+  // Una carta mal leída envenena todo lo que venga después: con una duda no se analiza nada.
+  const sure = out.filter((d) => hand.board.length >= d.street && !doubtsOf(hand, d.street).length);
+  return sure.length ? sure : "Hay cartas dudosas. Tócalas para confirmarlas y podrás analizar la mano.";
 }

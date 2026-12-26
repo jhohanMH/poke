@@ -1,6 +1,6 @@
 import type { Card } from "@/shared/cards";
 import type { MoveKind } from "@/strategy/betting";
-import type { HandRecord } from "./hand-tracker";
+import { playing, type HandRecord } from "./hand-tracker";
 import type { SeatReading } from "./seats";
 
 /** Asientos en el sentido de las agujas del reloj: 0 soy yo y los demás siguen el orden del perfil. */
@@ -123,7 +123,7 @@ export function reconstruct(hand: HandRecord, changes: readonly Change[], previo
   const inside = changes.filter((c) => c.time > from && c.time <= until);
 
   // Quién tiene cartas y dónde está el botón.
-  const holding = new Set<number>(hand.hero ? [HERO] : []);
+  const holding = new Set<number>(playing(hand) ? [HERO] : []);
   for (const c of inside) if (c.kind === "holding" && c.value && c.time < deal + 6) holding.add(c.seat);
   let dealer = -1;
   for (const c of changes) {

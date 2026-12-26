@@ -33,7 +33,7 @@ export class RecordingAnalyzer {
     const stable = this.stabilizer.push(readings, time * 1000);
     const pot = this.amounts.read(atlas, TILES.pot, "yellow");
     const stack = this.amounts.read(atlas, TILES.stack, "white");
-    this.tracker.push({ time, cards: stable, pot, stack });
+    this.tracker.push({ time, cards: stable, unread: this.stabilizer.unread, readings, pot, stack });
     if (seats) {
       const [a, b] = readings;
       // Mis cartas se oscurecen al retirarme. En el reparto se ven un instante antes que las suyas.

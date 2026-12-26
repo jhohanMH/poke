@@ -12,9 +12,15 @@ interface Exports {
   output(): number;
   error(): number;
   load(horizon: number, share: number, of: number): number;
+  plan(horizon: number): void;
   open(me: number, pass: Pass): number;
   close(me: number, pass: Pass): number;
   report(): number;
+  preflop_equity(): void;
+  preflop_load(): number;
+  preflop_run(times: number, horizon: number): void;
+  preflop_ease(times: number): void;
+  preflop_report(): number;
 }
 
 let compiled: Promise<WebAssembly.Module> | undefined;
@@ -30,13 +36,22 @@ export class Engine {
     return new Engine(exports as unknown as Exports);
   }
 
-  /** Carga una situación con una de cada `of` cartas siguientes, empezando por `share`. */
-  load(input: Float64Array, horizon: number, share = 0, of = 1) {
+  private write(input: ArrayLike<number>) {
     // La dirección se pide antes que la memoria: pedirla puede ampliarla y dejar inservible la vista.
     const at = this.x.input(input.length);
     new Float64Array(this.x.memory.buffer, at, input.length).set(input);
+  }
+
+  /** Carga una situación con una de cada `of` cartas siguientes, empezando por `share`. */
+  load(input: Float64Array, horizon: number, share = 0, of = 1) {
+    this.write(input);
     const bad = this.x.load(horizon, share, of);
     if (bad) throw new RangeError(new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, this.x.error(), bad)));
+  }
+
+  /** Cambia las vueltas previstas sin perder las dadas. */
+  plan(horizon: number) {
+    this.x.plan(horizon);
   }
 
   /** Lo que vale cada mano de `me` en cada línea, con las cartas de esta instancia. */
@@ -53,6 +68,31 @@ export class Engine {
   /** Decisiones de la calle, según la última pasada que no fuese de aprender de cada jugador. */
   report(): Float32Array {
     return this.read(this.x.report());
+  }
+
+  /** Tabla de equity entre clases, por filas. Hace falta una vez, antes de la primera mesa. */
+  preflopEquity(table: ArrayLike<number>) {
+    this.write(table);
+    this.x.preflop_equity();
+  }
+
+  /** Prepara una mesa preflop y devuelve cuántas decisiones tiene. */
+  preflopLoad(input: ArrayLike<number>): number {
+    this.write(input);
+    return this.x.preflop_load();
+  }
+
+  preflopRun(times: number, horizon: number) {
+    this.x.preflop_run(times, horizon);
+  }
+
+  /** Reparte la frecuencia entre jugadas que valen casi lo mismo. */
+  preflopEase(times: number) {
+    this.x.preflop_ease(times);
+  }
+
+  preflopReport(): Float32Array {
+    return this.read(this.x.preflop_report());
   }
 
   private read(length: number) {
