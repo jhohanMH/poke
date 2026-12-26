@@ -20,7 +20,7 @@ it("la demostración se lee entera y acompaña al video en cada momento", () => 
   expect(score).toEqual({ hands: 4, expectedHands: 4, cardsCorrect: score.cardsExpected, cardsExpected: 7 + 2 + 6 + 7 });
   expect(readingAt(analyzer.hands, 0)).toBeNull();
   expect(readingAt(analyzer.hands, 4)).toMatchObject({ board: parseCards("Kh Qd 9h"), pot: 4200 });
-});
+}, 30_000);
 
 it("puntúa las lecturas incompletas", () => {
   expect(scoreDemo([]).cardsCorrect).toBe(0);

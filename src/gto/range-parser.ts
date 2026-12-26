@@ -1,5 +1,5 @@
-import { RANKS } from "@/shared/cards";
-import { CLASS_NAMES } from "./hand-index";
+import { parseCard, RANKS } from "@/shared/cards";
+import { CLASS_NAMES, comboIndex, expandClasses } from "./hand-index";
 
 const rank = (ch: string) => RANKS.indexOf(ch.toUpperCase() as (typeof RANKS)[number]);
 const INDEX = new Map(CLASS_NAMES.map((n, i) => [n, i]));
@@ -36,6 +36,27 @@ export function parseRange(text: string): Float32Array {
         throw new SyntaxError(`Extremos incompatibles: ${raw}`);
       for (let r = Math.min(lo, b); r <= Math.max(lo, b); r++) set(pair ? r : hi, r);
     }
+  }
+  return out;
+}
+
+const EXPLICIT = /^((?:[2-9TJQKA][cdhs]){2})(?::(\d*\.?\d+))?$/i;
+
+/**
+ * Como `parseRange`, pero por las 1326 combinaciones. Admite además manos concretas, `AsJs` o
+ * `AsJs:0.5`, para razonar sobre palos.
+ */
+export function parseCombos(text: string): Float32Array {
+  const tokens = text.split(/[\s,]+/).filter(Boolean);
+  const out = expandClasses(parseRange(tokens.filter((t) => !EXPLICIT.test(t)).join(",")));
+  for (const token of tokens) {
+    const m = EXPLICIT.exec(token);
+    if (!m) continue;
+    const [a, b] = [parseCard(m[1].slice(0, 2)), parseCard(m[1].slice(2))];
+    const weight = m[2] === undefined ? 1 : Number(m[2]);
+    if (a === b) throw new SyntaxError(`Combinación repetida: ${token}`);
+    if (weight > 1) throw new SyntaxError(`El peso debe estar entre 0 y 1: ${token}`);
+    out[comboIndex(a, b)] = weight;
   }
   return out;
 }

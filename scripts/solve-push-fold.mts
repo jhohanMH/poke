@@ -1,6 +1,7 @@
 /**
  * Resuelve el juego restringido all-in o fold mano a mano (ciegas 0,5/1, sin ante, EV en fichas)
- * y genera src/gto/data/push-fold.json. Uso: npx tsx scripts/solve-push-fold.mts
+ * y genera src/gto/data/push-fold.json. Guarda además la equity de las 169 manos entre sí en
+ * src/gto/data/preflop-equity.json, que usa src/gto/table-push-fold.ts. Uso: npx tsx scripts/solve-push-fold.mts
  */
 import { fork } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -136,5 +137,9 @@ if (process.argv[2] === "child") {
     }),
   };
   mkdirSync("src/gto/data", { recursive: true });
+  // Triángulo superior en enteros de 16 bits: 28 KB para las 14.365 parejas de manos.
+  const packed = new Uint16Array((169 * 170) / 2);
+  for (let i = 0, k = 0; i < 169; i++) for (let j = i; j < 169; j++) packed[k++] = Math.round(eq[i * 169 + j] * 65535);
+  writeFileSync("src/gto/data/preflop-equity.json", JSON.stringify({ samplesPerMatchup: SAMPLES, upperTriangle: Buffer.from(packed.buffer).toString("base64") }) + "\n");
   writeFileSync("src/gto/data/push-fold.json", JSON.stringify(out) + "\n");
 }

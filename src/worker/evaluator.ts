@@ -188,6 +188,24 @@ export function evaluate7(a: Card, b: Card, c: Card, d: Card, e: Card, f: Card, 
 
 export const categoryOf = (value: number): Category => CATEGORIES[tables.categoryOf[value]];
 
+/**
+ * Fuerza actual con 5 a 7 cartas, comparable entre manos con el mismo número de cartas. Más lenta
+ * que `evaluate7`: sirve para saber cómo está una mano en el flop o el turn, no para simular.
+ */
+export function strengthNow(cards: readonly Card[]): number {
+  const counts = new Uint8Array(13);
+  const suits = [0, 0, 0, 0];
+  const held = [0, 0, 0, 0];
+  for (const c of cards) {
+    counts[c >> 2]++;
+    suits[c & 3] |= 1 << (c >> 2);
+    held[c & 3]++;
+  }
+  let best = scoreRanks(counts);
+  for (let s = 0; s < 4; s++) if (held[s] >= 5) best = Math.max(best, scoreFlush(suits[s]));
+  return best;
+}
+
 /** Mejor categoría con 2 a 7 cartas, para describir la mano en flop y turn. */
 export function describe(cards: readonly Card[]): Category {
   const counts = new Uint8Array(13);
