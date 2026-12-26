@@ -1,4 +1,5 @@
 import { scoreDemo } from "@/demo/scenario";
+import { benchmarkStrategy } from "@/strategy/client";
 import { analyseVideo } from "@/vision/client";
 import { benchmarkEngine } from "@/worker/client";
 import { readCapabilities } from "./capabilities";
@@ -27,6 +28,7 @@ export async function runFullTest(onStep: (text: string) => void): Promise<void>
   try {
     await step("Dispositivo", async () => update({ capabilities: await readCapabilities() }));
     await step("Motor matemático", async () => update({ benchmark: await benchmarkEngine() }));
+    await step("Motor de estrategia", async () => update({ strategy: await benchmarkStrategy() }));
     await step("Video de demostración", async () => {
       const job = analyseVideo(await loadDemo(), (p) => update({ videoSpeed: p.speed, frameMs: p.frameMs }));
       const { hands, stats } = await job.result;

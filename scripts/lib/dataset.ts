@@ -13,11 +13,23 @@ export interface HandTruth {
   seen: Record<string, number>;
 }
 type ByTime = Record<string, Record<string, string>>;
+export interface TableTruth {
+  button: string;
+  0: string;
+  3?: string;
+  4?: string;
+  5?: string;
+  shown: Record<string, string>;
+  winners: string[];
+}
+/** Nombre de cada asiento en las anotaciones: el mío y los del perfil, por orden. */
+export const seatCode = (seat: number) => (seat === 0 ? "YO" : "ABCDEFGHI"[seat - 1]);
 export const truth = JSON.parse(readFileSync("research/bcpoker/evidence/recordings.json", "utf8")) as {
   recordings: Record<string, { sha256: string; duration: number }>;
   hands: HandTruth[];
   pots: ByTime;
   stacks: ByTime;
+  tables: Record<string, TableTruth>;
 };
 
 export async function sha256(file: string) {

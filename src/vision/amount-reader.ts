@@ -61,7 +61,8 @@ export class AmountReader {
         continue;
       }
       const m = this.digits.match(glyph);
-      if (m.score < 0.8 || m.margin < 0.03) return null;
+      // Un parecido algo menor vale si ningún otro carácter se le acerca.
+      if (!(m.score >= 0.8 && m.margin >= 0.03) && !(m.score >= 0.72 && m.margin >= 0.2)) return null;
       text += m.label;
     }
     return parseAmount(text);

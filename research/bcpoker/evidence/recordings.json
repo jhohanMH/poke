@@ -26,5 +26,21 @@
  },
  "stacks": {
   "v1": { "60": "10K", "120": "9,960", "130": "9,640", "175": "8,680", "230": "8,320", "285": "8,120", "310": "8,080", "350": "8,040", "405": "7,980", "460": "7,920", "495": "7,380", "560": "6,510", "580": "8,820", "610": "8,580", "660": "8,520", "710": "8,420", "745": "0" }
+ },
+ "tablesNote": "Botón, acciones, cartas enseñadas y ganadores de cada mano con reparto visible, comprobados a ojo en los fotogramas con la salida del lector delante. Asientos sin nombre: YO y, en el sentido de las agujas del reloj, A a I según el orden de `spots` en el perfil. x pasa, c paga, b apuesta, r sube, f se retira; el importe es el total puesto en la calle.",
+ "tables": {
+  "v1-01": { "button": "F", "0": "YO c320, A f, B c320, D f, E f, F f, H r1280, I c1280, YO c1280, B c1280", "3": "H x, I x, YO x, B x", "4": "H b1814, I f, YO f, B f", "shown": {}, "winners": ["H"] },
+  "v1-02": { "button": "H", "0": "A c320, B f, D f, E r18340, F c9920, H f, I f, YO f, A c18340", "shown": { "A": "Ks Js", "E": "Kc Qc", "F": "7c 6s" }, "winners": ["A"] },
+  "v1-03": { "button": "I", "0": "B r10970, D f, H f, I f, YO f, A f", "shown": {}, "winners": ["B"] },
+  "v1-04": { "button": "YO", "0": "D f, E f, F r1280, H f, I f, YO f, A f, B r11650, F c9960", "shown": { "F": "8c 2c", "B": "Jd 6c" }, "winners": ["B"] },
+  "v1-05": { "button": "A", "0": "E r9920, H f, I f, YO f, A f, B c9920, D f", "shown": { "B": "2s 3c", "E": "As Ah" }, "winners": ["B"] },
+  "v1-06": { "button": "B", "0": "H r1200, I c1200, YO f, A c1200, B r10110, D f, F c9940, H r13020, I c7625, A f, B c13020", "shown": { "B": "Qs Qc", "F": "5h Ac", "H": "Jd Kc", "I": "Ah 4h" }, "winners": ["B", "F", "I"] },
+  "v1-07": { "button": "D", "0": "YO f, A f, B r25600, D f, F c6885, I c25600", "shown": { "B": "Ah 9c", "F": "6h Qs", "I": "10h Qd" }, "winners": ["I"] },
+  "v1-08": { "button": "F", "0": "A f, D f, E c480, I c480, YO x", "3": "I x, YO x, E x", "4": "I x, YO x, E x", "5": "I x, YO b870, E f, I f", "shown": {}, "winners": ["YO"] },
+  "v1-09": { "button": "I", "0": "B f, D f, E c480, F c480, H f, I f, YO c480, A x", "3": "YO x, A x, E b480, F r1589, YO f, A f, E c1589", "4": "E x, F b4184, E c4184", "5": "E x, F b3687, E c3687", "shown": { "E": "8h Qs", "F": "9h Jd" }, "winners": ["E"] },
+  "v1-10": { "button": "YO", "0": "D f, E c480, H r104220, I f, YO f, A f, B f, E f", "shown": {}, "winners": ["H"] },
+  "v1-11": { "button": "A", "0": "E f, F f, H r105740, I f, YO c8420, A f, B f, D f", "shown": { "H": "Ah 10s" }, "winners": ["H"] },
+  "v2-01": { "button": "G", "0": "A r0.25, G f, I f, YO c0.25", "3": "YO x, A x", "4": "YO x, A b0.52, YO c0.52", "5": "YO b1.17, A r1.59, YO c1.59", "shown": { "A": "Ks Qd" }, "winners": ["A"] },
+  "v2-02": { "button": "I", "0": "E r0.15, G f, I f, YO c0.14, A c0.15", "3": "A x, E x", "4": "A x, E x", "5": "A x, E x", "shown": { "A": "6c 5c", "E": "9c 9d" }, "winners": ["E"] }
  }
 }

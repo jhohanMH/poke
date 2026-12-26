@@ -1,5 +1,6 @@
 import type { Card } from "@/shared/cards";
 import type { TableInput, TableSolution } from "@/gto/table-push-fold";
+import type { StrategyBenchmark } from "./benchmark";
 import type { Move } from "./betting";
 import type { Pair } from "./matchup";
 import type { Progress } from "./read-line";
@@ -35,6 +36,7 @@ export interface SpotQuery {
 export type StrategyRequest =
   | { type: "spot"; id: number; spot: SpotQuery }
   | { type: "table"; id: number; table: TableInput }
+  | { type: "benchmark" }
   | { type: "start"; seed: number }
   | { type: "deal" }
   | { type: "play"; choice: number };
@@ -46,6 +48,7 @@ export type StrategyResponse =
   | { type: "progress"; step: StrategyStep }
   | { type: "spot"; id: number; study: Study; beliefs: Beliefs; elapsedMs: number }
   | { type: "table"; id: number; solution: TableSolution; elapsedMs: number }
+  | { type: "benchmark"; result: StrategyBenchmark }
   /** La mesa tal como queda; `truth` solo al terminar una mano. */
   | { type: "round"; round: Round; beliefs: Beliefs; truth: Tilt | null }
   /** Estudio de la decisión que está en pantalla. */

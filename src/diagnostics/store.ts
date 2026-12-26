@@ -1,5 +1,6 @@
 import type { DemoScore } from "@/demo/scenario";
 import { Samples } from "@/shared/stats";
+import type { StrategyBenchmark } from "@/strategy/benchmark";
 import type { VisionStats } from "@/vision/protocol";
 import type { EngineBenchmark } from "@/worker/protocol";
 import type { CameraTest } from "./camera-test";
@@ -32,6 +33,7 @@ export interface Diagnostics {
   benchmark: EngineBenchmark | null;
   /** Segunda medida tras analizar video: si empeora mucho, el móvil se está calentando. */
   benchmarkAfter: EngineBenchmark | null;
+  strategy: StrategyBenchmark | null;
   videos: readonly VideoRun[];
   camera: CameraTest | null;
 }
@@ -39,7 +41,7 @@ export interface Diagnostics {
 const OVERLAY_KEY = "apexpoker:medidor";
 let state: Diagnostics = {
   overlay: false, fps: null, fpsMin: null, engineMs: null, videoSpeed: null, frameMs: null, errors: [], longTasks: 0,
-  capabilities: null, benchmark: null, benchmarkAfter: null, videos: [], camera: null,
+  capabilities: null, benchmark: null, benchmarkAfter: null, strategy: null, videos: [], camera: null,
 };
 const initial = state;
 const listeners = new Set<() => void>();

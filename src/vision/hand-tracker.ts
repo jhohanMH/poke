@@ -1,4 +1,5 @@
 import type { Card } from "@/shared/cards";
+import type { TableHand } from "./table-line";
 
 export interface StreetEvent {
   /** Cartas comunes visibles a partir de este momento: 3, 4 o 5. */
@@ -21,6 +22,8 @@ export interface HandRecord {
   stacks: AmountEvent[];
   /** Lecturas incompatibles dentro de la mano: conviene revisarla. */
   conflicts: number;
+  /** Asientos y acciones. Se reconstruyen al terminar el video; null si no se pudo. */
+  table?: TableHand | null;
 }
 
 export interface Snapshot {

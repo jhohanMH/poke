@@ -22,14 +22,14 @@ async function analyse(id: number, file: Blob) {
   let cardsRead = 0;
   let cardsRejected = 0;
   let reported = 0;
-  const frames = readRecording(file, BCPOKER_MOBILE.rois, SAMPLE_FPS, (info) => {
+  const frames = readRecording(file, BCPOKER_MOBILE, SAMPLE_FPS, (info) => {
     video = info;
     if (!matchesProfile(info.width, info.height))
       throw new UnsupportedRecording(`Formato ${info.width}x${info.height} no compatible: se espera la app en vertical (1080x2340)`);
   });
   for await (const frame of frames) {
     const t = performance.now();
-    const { readings } = analyzer.push(frame.pixels, frame.time);
+    const { readings } = analyzer.push(frame.pixels, frame.time, frame.seats);
     const now = performance.now();
     const combinedMs = frame.readMs + (now - t);
     combined.push(combinedMs);
@@ -51,11 +51,12 @@ async function analyse(id: number, file: Blob) {
       });
     }
   }
+  const hands = analyzer.finish();
   const elapsedMs = performance.now() - start;
   post({
     type: "done",
     id,
-    hands: [...analyzer.hands],
+    hands,
     stats: {
       video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, path,
       pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null },

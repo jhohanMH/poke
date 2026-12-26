@@ -87,14 +87,16 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   await page.getByRole("button", { name: "Probar la cámara (3 s)" }).click();
   await page.getByRole("button", { name: "Ejecutar prueba completa" }).click({ timeout: 15_000 });
   // Primero el resultado del video y después el botón libre: el orden evita guardar un informe a medias.
-  await page.getByRole("region", { name: "Resultados" }).getByText("22 de 22").waitFor({ timeout: 120_000 });
+  await page.getByRole("region", { name: "Resultados" }).getByText("22 de 22").first().waitFor({ timeout: 120_000 });
   await page.getByRole("button", { name: "Ejecutar prueba completa" }).waitFor({ timeout: 60_000 });
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Guardar" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^apexpoker-diagnostico-.*\.json$/);
   const text = readFileSync(await download.path(), "utf8");
   const report = JSON.parse(text);
   const cards = DEMO_HANDS.reduce((n, h) => n + h.hero.length + h.board.length, 0);
-  expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards } });
+  expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards, actionsCorrect: 11, actionsExpected: 11 } });
+  expect(report.strategy.river.ms).toBeGreaterThan(0);
+  expect(report.strategy.turn.exploitability).toBeLessThan(0.02);
   expect(report.benchmark.exactFlop.p50).toBeGreaterThan(0);
   expect(report.camera).toMatchObject({ ok: true, message: null });
   expect(report.interface.fps).toBeGreaterThan(0);
@@ -108,8 +110,17 @@ it("reproduce la demostración junto a lo leído", async () => {
   await section("Grabaciones").click();
   await page.getByRole("button", { name: "Probar con la demostración" }).click();
   await expect.poll(() => page.getByRole("status").filter({ hasText: "Cartas correctas" }).count(), { timeout: 150_000, interval: 500 }).toBe(1);
+  expect(await page.getByRole("status").filter({ hasText: "Cartas correctas" }).textContent()).toContain("Acciones: 11 de 11");
   await page.getByRole("button", { name: /^Ver desde/ }).nth(2).click();
   await expect.poll(() => page.getByTestId("reading").textContent()).toContain("8♥8♣");
+  // La línea vista en el video llega entera al análisis y se compara con lo que se jugó.
+  const line = await page.getByTestId("hand-line").first().textContent();
+  expect(line).toContain("Tu puesto: botón. Ciega grande 300.");
+  expect(line).toMatch(/River \(bote 3\.?450\): Ciega grande apuesta 2\.?300, tú pagas 2\.?300/);
+  await page.getByRole("button", { name: "Pensar mi river" }).click();
+  await page.getByRole("button", { name: "Pensar la jugada" }).click();
+  await page.getByTestId("versus").waitFor({ timeout: 90_000 });
+  expect(await page.getByTestId("reasoning").filter({ visible: true }).textContent()).toContain("Pongo 7,7 para un bote que se queda en 26,8");
 }, 180_000);
 
 it("se puede instalar como aplicación", async () => {

@@ -1,5 +1,6 @@
 import { solveTable } from "@/gto/table-push-fold";
 import { analyseSpot } from "./analyse-spot";
+import { runStrategyBenchmark } from "./benchmark";
 import type { SpotQuery, StrategyRequest, StrategyResponse } from "./protocol";
 import { rangeWeights } from "./ranges";
 import { EFFORT, type Memory, type Progress } from "./read-line";
@@ -48,6 +49,9 @@ self.onmessage = ({ data }: MessageEvent<StrategyRequest>) => {
       }
       case "table":
         post({ type: "table", id: data.id, solution: solveTable(data.table), elapsedMs: performance.now() - began });
+        return;
+      case "benchmark":
+        post({ type: "benchmark", result: runStrategyBenchmark() });
         return;
       case "start":
         session = new Session(data.seed);

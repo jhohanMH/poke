@@ -7,9 +7,12 @@ import { reportError, update } from "@/diagnostics/store";
 import { keepAwake } from "@/diagnostics/wake-lock";
 import { AnalysisCancelled, analyseVideo, type AnalysisJob } from "@/vision/client";
 import type { AmountEvent, HandRecord } from "@/vision/hand-tracker";
+import { actionPhrase, decisionsOf, placeName, type PlayedDecision } from "@/vision/decisions";
+import { HERO } from "@/vision/table-line";
 import { SLOTS } from "@/shared/cards";
 import { CardFace } from "./CardFace";
 import { HandPlayer } from "./HandPlayer";
+import { draftFrom, type SpotDraft } from "./strategy/SpotAnalyzer";
 import { EMPTY_SITUATION, type Situation } from "./Trainer";
 
 type Status =
@@ -31,9 +34,8 @@ export function situationAt(hand: HandRecord, count: number): Situation {
     list.findLast((p) => p.time <= since && p.time < until)?.value ?? null;
   const pot = inForce(hand.pots);
   const stack = inForce(hand.stacks);
-  const board = hand.board.slice(0, count);
   return {
-    cards: Object.fromEntries(SLOTS.map((s, i) => [s, (i < 2 ? hand.hero?.[i] : board[i - 2]) ?? null])) as Situation["cards"],
+    cards: cardsAt(hand, count),
     review: { pot, stack, conflicts: hand.conflicts, confirmed: false },
     table: {
       ...EMPTY_SITUATION.table,
@@ -44,7 +46,39 @@ export function situationAt(hand: HandRecord, count: number): Situation {
   };
 }
 
-export function RecordingReview({ onStudy }: { onStudy: (s: Situation) => void }) {
+const cardsAt = (hand: HandRecord, count: number) =>
+  Object.fromEntries(SLOTS.map((s, i) => [s, (i < 2 ? hand.hero?.[i] : hand.board.slice(0, count)[i - 2]) ?? null])) as Situation["cards"];
+
+/** Mesa, acciones y decisiones propias de una mano. */
+function HandLine({ hand, earlier, onDecide }: { hand: HandRecord; earlier: HandRecord[]; onDecide: (d: PlayedDecision) => void }) {
+  const t = hand.table;
+  if (!t) return null;
+  const say = (n: number) => amount.format(n);
+  const decisions = decisionsOf(hand, earlier);
+  const name = (seat: number) => (seat === HERO ? "tú" : placeName(t, seat).toLowerCase());
+  return (
+    <div className="flex flex-col gap-2 text-sm leading-relaxed" data-testid="hand-line">
+      {t.players.some((p) => p.seat === HERO) && <p className="text-muted">Tu puesto: {placeName(t, HERO).toLowerCase()}. {t.blind > 0 && <>Ciega grande {say(t.blind)}{t.ante > 0 && <>, ante {say(t.ante)}</>}.</>}</p>}
+      {[0, 3, 4, 5].map((street) => {
+        const actions = t.actions.filter((a) => a.street === street);
+        const pot = t.streets.find((s) => s.street === street)?.pot;
+        return actions.length > 0 && <p key={street}><b className="font-semibold">{STREETS[street]}</b>{pot ? ` (bote ${say(pot)})` : ""}: {actions.map((a) => actionPhrase(t, a, say)).join(", ")}.</p>;
+      })}
+      {t.shown.length > 0 && <p className="flex flex-wrap items-center gap-2">{t.shown.map((s) => <span key={s.seat} className="flex items-center gap-1">{placeName(t, s.seat)}: {s.cards.map((c) => <CardFace key={c} card={c} small />)}</span>)}</p>}
+      {t.winners.length > 0 && <p className="text-muted">{t.winners.map((w) => `${name(w.seat).replace(/^./, (c) => c.toUpperCase())} ${w.seat === HERO ? "te llevas" : "se lleva"} ${say(w.amount)}`).join(". ")}.</p>}
+      {t.problems.length > 0 && <p className="text-warn">{t.problems.join(". ")}. Compruébalo en el video.</p>}
+      {typeof decisions === "string" ? hand.hero && !t.problems.length && <p className="text-xs text-muted">{decisions}</p> : (
+        <div className="flex flex-wrap gap-2">
+          {decisions.map((d, i) => (
+            <button key={i} type="button" onClick={() => onDecide(d)} className="min-h-11 rounded-lg bg-accent px-4 font-semibold text-felt">Pensar mi {STREETS[d.street].toLowerCase()}{decisions.filter((x) => x.street === d.street).length > 1 ? ` (${decisions.slice(0, i + 1).filter((x) => x.street === d.street).length})` : ""}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function RecordingReview({ onStudy, onDecide }: { onStudy: (s: Situation) => void; onDecide: (d: SpotDraft) => void }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [hands, setHands] = useState<HandRecord[]>([]);
   const [source, setSource] = useState<string | null>(null);
@@ -126,13 +160,13 @@ export function RecordingReview({ onStudy }: { onStudy: (s: Situation) => void }
         {status.kind === "done" && (
           <p role="status" className="text-sm">
             {hands.length ? `${hands.length} ${hands.length === 1 ? "mano encontrada" : "manos encontradas"} en ${amount.format(status.seconds)} s.` : "No se encontró ninguna mano en el video."}
-            {status.demo && ` Cartas correctas: ${status.demo.cardsCorrect} de ${status.demo.cardsExpected}.`}
+            {status.demo && ` Cartas correctas: ${status.demo.cardsCorrect} de ${status.demo.cardsExpected}. Acciones: ${status.demo.actionsCorrect} de ${status.demo.actionsExpected}.`}
           </p>
         )}
       </section>
       {source && <HandPlayer src={source} hands={hands} videoRef={video} />}
       <ol className="flex flex-col gap-3" aria-label="Manos">
-        {hands.map((h) => (
+        {hands.map((h, i) => (
           <li key={h.start} className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
             <div className="flex items-center justify-between text-sm text-muted tabular-nums">
               {source ? (
@@ -148,8 +182,10 @@ export function RecordingReview({ onStudy }: { onStudy: (s: Situation) => void }
               {h.board.map((c) => <CardFace key={c} card={c} small />)}
             </div>
             {h.conflicts > 0 && <p className="text-sm text-warn">Lectura dudosa: compruébala en el video.</p>}
+            <HandLine hand={h} earlier={hands.slice(0, i)} onDecide={(d) => onDecide(draftFrom(d, cardsAt(h, d.street)))} />
             {h.hero && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted">Solo equity:</span>
                 {[0, 3, 4, 5].filter((n) => n <= h.board.length).map((n) => (
                   <button key={n} type="button" onClick={() => onStudy(situationAt(h, n))} className="h-11 rounded-lg bg-felt px-4 text-sm">
                     {STREETS[n]}

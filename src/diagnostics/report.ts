@@ -22,7 +22,10 @@ export function checks(d: Diagnostics): Check[] {
     { name: "H.264 con preferencia de hardware", ok: c && c.codecs.h264.hardware, value: c ? (c.codecs.h264.hardware ? "Sí" : c.codecs.h264.supported ? "Sin confirmar" : "No admitido") : "sin medir" },
     { name: "10.000 simulaciones, 8 rivales (p95)", ok: under(d.benchmark?.mc10k8Rivals.p95, 40), value: ms(d.benchmark?.mc10k8Rivals.p95) },
     { name: "Flop exacto (p95)", ok: under(d.benchmark?.exactFlop.p95, 100), value: ms(d.benchmark?.exactFlop.p95) },
+    { name: "Decisión de river razonada", ok: under(d.strategy?.river.ms, 1000), value: ms(d.strategy?.river.ms) },
+    { name: "Decisión de turn razonada", ok: under(d.strategy?.turn.ms, 10_000), value: ms(d.strategy?.turn.ms) },
     { name: "Cartas de la demo leídas bien", ok: demo?.score ? demo.score.cardsCorrect === demo.score.cardsExpected && demo.score.hands === demo.score.expectedHands : null, value: demo?.score ? `${demo.score.cardsCorrect} de ${demo.score.cardsExpected}` : "sin medir" },
+    { name: "Acciones de la demo leídas bien", ok: demo?.score ? demo.score.actionsCorrect === demo.score.actionsExpected : null, value: demo?.score ? `${demo.score.actionsCorrect} de ${demo.score.actionsExpected}` : "sin medir" },
     { name: "Velocidad de análisis", ok: last ? last.stats.speed >= 1 : null, value: last ? `${last.stats.speed.toLocaleString("es")} veces el tiempo real` : "sin medir" },
     { name: "Copia y análisis por fotograma (p95)", ok: under(frame, 15), value: ms(frame) },
     { name: "Calculadora manual (p95)", ok: under(decision?.p95, 100), value: ms(decision?.p95) },
@@ -34,7 +37,7 @@ export function checks(d: Diagnostics): Check[] {
 export function buildReport(d: Diagnostics, now = new Date()) {
   const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
   return {
-    format: "apexpoker-diagnostico/1",
+    format: "apexpoker-diagnostico/2",
     generatedAt: now.toISOString(),
     build: process.env.NEXT_PUBLIC_BUILD ?? "local",
     checks: checks(d),
@@ -45,6 +48,7 @@ export function buildReport(d: Diagnostics, now = new Date()) {
     },
     benchmark: d.benchmark,
     benchmarkAfterVideo: d.benchmarkAfter,
+    strategy: d.strategy,
     videos: d.videos,
     camera: d.camera,
     errors: d.errors,

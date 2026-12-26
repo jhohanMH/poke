@@ -1,0 +1,132 @@
+import type { Card } from "@/shared/cards";
+import type { AmountReader } from "./amount-reader";
+import { CARD_BOX, CARD_TILE, type Pixels, type Roi, type Tile } from "./atlas";
+import type { CardReader } from "./card-reader";
+
+/**
+ * Segundo mosaico, con los asientos. Son cuatro recortes grandes en vez de cincuenta pequeños:
+ * copiar una zona del fotograma cuesta casi lo mismo sea cual sea su tamaño.
+ */
+export const SEAT_SCALE = 0.75;
+export type StripId = "left" | "right" | "top" | "button";
+export interface SeatStrips {
+  rois: Record<StripId, Roi>;
+  tiles: Record<StripId, Tile>;
+  width: number;
+  height: number;
+}
+
+/** Centro de la placa de fichas de un asiento, en píxeles del fotograma de referencia. */
+export interface SeatSpot {
+  strip: StripId;
+  x: number;
+  y: number;
+  /** Hacia dónde queda la mesa: ahí se dibujan los dorsos y el botón. */
+  inward: 1 | -1;
+}
+
+export interface SeatReading {
+  /** Fichas detrás, o null si el asiento está vacío o la placa no se lee. */
+  stack: number | null;
+  /** Conserva cartas boca abajo. */
+  holding: boolean;
+  dealer: boolean;
+  /** Color de la etiqueta de acción: pasar o igualar en verde, apostar o subir en rojo. */
+  label: "green" | "red" | null;
+  /** Cartas enseñadas. */
+  shown: [Card, Card] | null;
+}
+
+/** Parte de los píxeles de un rectángulo que cumple una condición. */
+function share(px: Pixels, x: number, y: number, w: number, h: number, test: (r: number, g: number, b: number) => boolean): number {
+  let n = 0;
+  let hit = 0;
+  for (let j = Math.max(0, Math.round(y)); j < Math.min(px.height, y + h); j++)
+    for (let i = Math.max(0, Math.round(x)), p = (j * px.width + i) * 4; i < Math.min(px.width, x + w); i++, p += 4) {
+      n++;
+      if (test(px.data[p], px.data[p + 1], px.data[p + 2])) hit++;
+    }
+  return n ? hit / n : 0;
+}
+
+const YELLOW = (r: number, g: number, b: number) => r > 170 && g > 150 && b < 0.45 * g;
+/** Papel crema de los dorsos: claro, algo verdoso y nunca neutro del todo. */
+const BACK = (r: number, g: number, b: number) => g > 205 && r > 175 && g >= r - 4 && g - b > 12;
+const PAPER = (r: number, g: number, b: number) => Math.min(r, g, b) > 205 && Math.max(r, g, b) - Math.min(r, g, b) < 14;
+/** Las cartas que no entran en la jugada ganadora se oscurecen al enseñarlas. */
+const GREY = (r: number, g: number, b: number) => Math.min(r, g, b) > 110 && Math.max(r, g, b) - Math.min(r, g, b) < 14;
+const GREEN = (r: number, g: number, b: number) => g > 115 && g > 1.6 * r && g > 1.35 * b;
+const RED = (r: number, g: number, b: number) => r > 170 && r > 2.3 * g && r > 2.3 * b;
+
+const blank = (width: number, height: number): Pixels => ({ data: new Uint8ClampedArray(width * height * 4), width, height });
+const card = blank(CARD_TILE.width, CARD_TILE.height);
+/** Tamaño de la placa de fichas en la grabación con la que se aprendieron los números. */
+export const plateBuffer = blank(160, 48);
+const whole = ({ width, height }: Pixels): Tile => ({ x: 0, y: 0, width, height });
+
+/** Recorta un rectángulo del mosaico y lo amplía con interpolación hasta llenar `out`. */
+export function enlarge(px: Pixels, x: number, y: number, w: number, h: number, out: Pixels): Pixels {
+  const sx = w / out.width;
+  const sy = h / out.height;
+  for (let j = 0, p = 0; j < out.height; j++) {
+    const v = Math.max(0, Math.min(px.height - 1.001, y + (j + 0.5) * sy - 0.5));
+    const row = Math.floor(v);
+    const fy = v - row;
+    for (let i = 0; i < out.width; i++, p += 4) {
+      const u = Math.max(0, Math.min(px.width - 1.001, x + (i + 0.5) * sx - 0.5));
+      const col = Math.floor(u);
+      const fx = u - col;
+      const a = (row * px.width + col) * 4;
+      const b = a + px.width * 4;
+      for (let c = 0; c < 3; c++)
+        out.data[p + c] = (1 - fy) * ((1 - fx) * px.data[a + c] + fx * px.data[a + 4 + c]) + fy * ((1 - fx) * px.data[b + c] + fx * px.data[b + 4 + c]);
+      out.data[p + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Lee un asiento. Las distancias son respecto al centro de su placa, en píxeles de referencia. */
+export class SeatReader {
+  constructor(
+    private readonly strips: SeatStrips,
+    private readonly frame: { width: number; height: number },
+    private readonly amounts: AmountReader,
+    private readonly cards: CardReader,
+  ) {}
+
+  /** ¿Tengo yo el botón? Mis cartas y mis fichas se leen en el mosaico principal. */
+  heroDeals(px: Pixels): boolean {
+    const { x, y, width, height } = this.strips.tiles.button;
+    return share(px, x + width * 0.2, y + height * 0.2, width * 0.6, height * 0.6, YELLOW) > 0.45;
+  }
+
+  read(px: Pixels, spot: SeatSpot): SeatReading {
+    const { rois, tiles } = this.strips;
+    const roi = rois[spot.strip];
+    const tile = tiles[spot.strip];
+    const k = tile.width / (roi.width * this.frame.width);
+    const cx = tile.x + (spot.x - roi.x * this.frame.width) * k;
+    const cy = tile.y + (spot.y - roi.y * this.frame.height) * k;
+    const near = (dx: number, dy: number, w: number, h: number, test: Parameters<typeof share>[5]) =>
+      share(px, cx + (dx - w / 2) * k, cy + (dy - h / 2) * k, w * k, h * k, test);
+    const paper = near(-43, -108, 60, 90, PAPER) > 0.35 && near(42, -108, 60, 90, PAPER) > 0.35;
+    let shown: SeatReading["shown"] = null;
+    // Un retrato gris también pasa este filtro; quien decide es el lector de cartas.
+    if (paper || (near(-43, -108, 60, 90, GREY) > 0.45 && near(42, -108, 60, 90, GREY) > 0.45)) {
+      // La carta cae en CARD_BOX; alrededor queda el mismo margen que en las del mosaico principal.
+      const [fx, fy] = [(78 * k) / CARD_BOX.width, (110 * k) / CARD_BOX.height];
+      const one = (dx: number) =>
+        this.cards.read(enlarge(px, cx + (dx - 39) * k - CARD_BOX.x * fx, cy - 163 * k - CARD_BOX.y * fy, CARD_TILE.width * fx, CARD_TILE.height * fy, card), whole(card)).card;
+      const [a, b] = [one(-43), one(42.5)];
+      if (a !== null && b !== null && a !== b) shown = [a, b];
+    }
+    return {
+      stack: this.amounts.read(enlarge(px, cx - 80 * k, cy - 24 * k, 160 * k, 48 * k, plateBuffer), whole(plateBuffer), "white"),
+      holding: !paper && !shown && near(66 * spot.inward, -63, 44, 44, BACK) > 0.4,
+      dealer: near(108 * spot.inward, 0, 30, 30, YELLOW) > 0.45,
+      label: near(0, -217, 90, 34, GREEN) > 0.35 ? "green" : near(0, -217, 90, 34, RED) > 0.35 ? "red" : null,
+      shown,
+    };
+  }
+}

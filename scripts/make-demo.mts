@@ -6,12 +6,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { demoCards, DEMO_STEPS } from "@/demo/scenario";
+import { demoScene, DEMO_STEPS } from "@/demo/scenario";
 import { drawFrame, FRAME } from "../tests/synthetic";
 
 const dir = mkdtempSync(join(tmpdir(), "demo-"));
 const list = DEMO_STEPS.flatMap((step, i) => {
-  const px = drawFrame({ cards: demoCards(step), dimmed: step.dimmed, highlighted: step.highlighted, pot: step.pot, stack: step.stack, table: true });
+  const px = drawFrame(demoScene(step));
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${FRAME.width}x${FRAME.height}`, "-i", "-", `${dir}/${i}.png`], { input: Buffer.from(px.data.buffer) });
   return [`file '${dir}/${i}.png'`, `duration ${step.seconds}`];
 });

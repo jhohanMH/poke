@@ -1,25 +1,39 @@
 import { expect, it } from "vitest";
 import { readingAt } from "@/components/HandPlayer";
-import { DEMO_HANDS, DEMO_STEPS, demoCards, scoreDemo } from "@/demo/scenario";
+import { situationAt } from "@/components/RecordingReview";
+import { draftFrom, toQuery } from "@/components/strategy/SpotAnalyzer";
+import { DEMO_HANDS, DEMO_STEPS, demoScene, scoreDemo } from "@/demo/scenario";
 import { buildReport, checks } from "@/diagnostics/report";
 import { getDiagnostics, reportError, sanitise } from "@/diagnostics/store";
 import { parseCards } from "@/shared/cards";
 import { percentiles, Samples } from "@/shared/stats";
+import type { SpotQuery } from "@/strategy/protocol";
+import { decisionsOf, type PlayedDecision } from "@/vision/decisions";
 import { RecordingAnalyzer } from "@/vision/recording-analyzer";
-import { drawFrame, toAtlas } from "./synthetic";
+import { drawFrame, toAtlas, toSeats } from "./synthetic";
 
 it("la demostración se lee entera y acompaña al video en cada momento", () => {
   const analyzer = new RecordingAnalyzer();
   let start = 0;
   let next = 0;
   for (const step of DEMO_STEPS) {
-    const px = toAtlas(drawFrame({ cards: demoCards(step), dimmed: step.dimmed, highlighted: step.highlighted, pot: step.pot, stack: step.stack, table: true }));
-    for (start += step.seconds; next / 10 < start - 1e-9; next++) analyzer.push(px, next / 10);
+    const frame = drawFrame(demoScene(step));
+    const [px, seats] = [toAtlas(frame), toSeats(frame)];
+    for (start += step.seconds; next / 10 < start - 1e-9; next++) analyzer.push(px, next / 10, next % 2 ? null : seats);
   }
-  const score = scoreDemo(analyzer.hands);
-  expect(score).toEqual({ hands: 4, expectedHands: 4, cardsCorrect: score.cardsExpected, cardsExpected: 7 + 2 + 6 + 7 });
-  expect(readingAt(analyzer.hands, 0)).toBeNull();
-  expect(readingAt(analyzer.hands, 4)).toMatchObject({ board: parseCards("Kh Qd 9h"), pot: 4200 });
+  const hands = analyzer.finish();
+  const score = scoreDemo(hands);
+  expect(score).toEqual({ hands: 4, expectedHands: 4, cardsCorrect: score.cardsExpected, cardsExpected: 7 + 2 + 6 + 7, actionsCorrect: 11, actionsExpected: 11 });
+  expect(hands[0].table).toMatchObject({ dealer: 0, ante: 0, blind: 300, problems: [], winners: [{ seat: 0, amount: 8050 }], shown: [{ seat: 5, cards: parseCards("Jh 8h") }] });
+  expect(hands[0].table!.streets.map((s) => [s.street, s.pot])).toEqual([[3, 1650], [4, 3450], [5, 3450]]);
+  // Cada decisión propia sale lista para analizar, sin nada de lo que pasó después.
+  const decisions = decisionsOf(hands[0]) as PlayedDecision[];
+  expect(decisions.map((d) => [d.street, d.played.kind, d.played.to])).toEqual([[3, "bet", 3], [4, "check", 0], [5, "call", 7.67]]);
+  const river = toQuery(draftFrom(decisions[2], situationAt(hands[0], 5).cards)) as SpotQuery;
+  expect(river).toMatchObject({ seat: 1, from: 3, pot: 5.5, stack: 28.5, line: [[{ kind: "check" }, { kind: "bet", to: 3 }, { kind: "call", to: 3 }], [{ kind: "check" }, { kind: "check" }], [{ kind: "bet", to: 7.67 }]] });
+  expect(decisionsOf(hands[1])).toMatch(/No se pudo seguir/);
+  expect(readingAt(hands, 0)).toBeNull();
+  expect(readingAt(hands, 7.6)).toMatchObject({ board: parseCards("Kh Qd 9h"), pot: 1650 });
 }, 30_000);
 
 it("puntúa las lecturas incompletas", () => {

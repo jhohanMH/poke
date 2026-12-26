@@ -62,7 +62,7 @@ export function PokerVisionApp() {
           <div hidden={shove !== "table"}><TablePushFold /></div>
         </div>
         <div hidden={tab !== "recordings"}>
-          <RecordingReview onStudy={(s) => { setSituation(s); setCalculator("equity"); open("trainer"); }} />
+          <RecordingReview onStudy={(s) => { setSituation(s); setCalculator("equity"); open("trainer"); }} onDecide={(d) => { setDraft(d); setCalculator("spot"); open("trainer"); }} />
         </div>
         <div hidden={tab !== "diagnostics"}><DiagnosticsPanel /></div>
       </main>

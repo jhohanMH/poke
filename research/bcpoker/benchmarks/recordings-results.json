@@ -48,20 +48,59 @@
    "accepted": 0
   }
  },
+ "tables": {
+  "dev": {
+   "hands": 7,
+   "exact": 7,
+   "button": 7,
+   "actions": 66,
+   "actionsRight": 66,
+   "extraActions": 0,
+   "inferredChecks": 2,
+   "shown": 14,
+   "shownRight": 14,
+   "shownWrong": 0,
+   "winners": 9,
+   "winnersRight": 9,
+   "winnersWrong": 0,
+   "flagged": 0
+  },
+  "val": {
+   "hands": 6,
+   "exact": 6,
+   "button": 6,
+   "actions": 75,
+   "actionsRight": 75,
+   "extraActions": 0,
+   "inferredChecks": 11,
+   "shown": 6,
+   "shownRight": 6,
+   "shownWrong": 0,
+   "winners": 6,
+   "winnersRight": 5,
+   "winnersWrong": 0,
+   "flagged": 0
+  }
+ },
  "hands": {
   "dev": "8/8",
   "val": "6/6"
  },
  "latencyMs": {
   "p50": 3.06,
-  "p95": 7.04,
-  "p99": 8.8,
+  "p95": 7.09,
+  "p99": 7.76,
   "note": "Solo análisis del mosaico, Node en servidor x86; no incluye decodificar"
  },
+ "withSeatsMs": {
+  "p50": 9.48,
+  "p95": 15.85,
+  "note": "Uno de cada dos fotogramas lee además los nueve asientos"
+ },
  "heapMb": {
-  "first": 9,
+  "first": 8,
   "last": 13,
-  "max": 14
+  "max": 16
  },
  "recovered": [
   {
@@ -238,6 +277,7 @@
   "v1 607.0s flop1: Qd -> 4h",
   "v1 607.1s flop1: Qd -> 4h",
   "v1 744.2s flop1: Kh -> 9h",
+  "v1-11: gana H -> nadie",
   "v2 104.5s flop1: Td -> Kh",
   "v2 104.6s flop1: Td -> Kh",
   "v2 197.7s flop1: 8h -> Qc",
