@@ -25,12 +25,17 @@ export function PreflopTables({ practice }: { practice: boolean }) {
   };
   return (
     <section className="flex flex-col gap-4" aria-label="Tablas preflop">
-      <div role="group" aria-label="Torneo, por ciegas, o cash" className="flex gap-1.5">
-        {PREFLOP.map((t) => (
-          <button key={t.id} type="button" aria-pressed={id === t.id} aria-label={`${t.format === "torneo" ? "Torneo" : "Cash"}, ${t.stack} ciegas`} onClick={() => choose(t.id)}
-            className={`min-h-11 min-w-0 rounded-xl tabular-nums ${t.format === "cash" ? "ml-1 flex-[1.5] text-sm" : "flex-1"} ${id === t.id ? "bg-accent font-semibold text-felt" : "bg-panel text-muted"}`}>
-            {t.format === "cash" ? "Cash" : t.stack}
-          </button>
+      <div className="flex flex-col gap-1.5">
+        {(["torneo", "cash"] as const).map((format) => (
+          <div key={format} role="group" aria-label={format === "torneo" ? "Torneo" : "Cash"} className="flex items-center gap-1.5">
+            <span className="w-14 shrink-0 text-sm text-muted">{format === "torneo" ? "Torneo" : "Cash"}</span>
+            {PREFLOP.filter((t) => t.format === format).map((t) => (
+              <button key={t.id} type="button" aria-pressed={id === t.id} aria-label={`${format === "torneo" ? "Torneo" : "Cash"}, ${t.stack} ciegas`} onClick={() => choose(t.id)}
+                className={`min-h-11 min-w-0 flex-1 rounded-xl text-sm tabular-nums ${id === t.id ? "bg-accent font-semibold text-felt" : "bg-panel text-muted"}`}>
+                {t.stack}{format === "cash" && " ciegas"}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
       {failed ? <p role="alert" className="rounded-2xl bg-panel p-4 text-warn">No se pudo abrir la tabla. Vuelve a intentarlo.</p>
