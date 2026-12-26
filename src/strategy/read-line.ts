@@ -1,10 +1,9 @@
 import type { Card } from "@/shared/cards";
 import { comboIndex } from "@/worker/equity";
-import { ASSUMPTIONS } from "./assumptions";
 import type { Move } from "./betting";
 import { GROUPS, groupOf, readHand, type Group } from "./hand-reading";
 import { handEquity, toHands, type Hands, type Pair } from "./matchup";
-import { drop, groupCards, HumanModel, mass } from "./play-tree";
+import { drop, groupCards, HumanModel, mass, READING } from "./play-tree";
 import { act, multipliers, NEUTRAL, type NodePolicy, type Tilt } from "./policy";
 import { CHANCE, DECISION, Solver, type DecisionNode, type SolverNode } from "./solver";
 import { LATER, MENUS, type SpotInput } from "./spot";
@@ -270,7 +269,7 @@ export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, { progres
         const who = node.player;
         const { reach } = stage;
         const move = matchMove(node, seen);
-        const policy = stage.model.policy(node, cards, reach, ASSUMPTIONS.noiseReading);
+        const policy = stage.model.policy(node, cards, reach, READING);
         const probs = node.moves.map(() => new Float64Array(hands[who].n));
         act(policy, who === villain ? tilt : NEUTRAL, probs);
         // Contra mí cuentan mis cartas: las manos del rival que las usan no existen.

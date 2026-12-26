@@ -11,6 +11,12 @@ export const ASSUMPTIONS = {
   noiseReading: 0.05,
   noiseAhead: 0.02,
   /**
+   * Parte de sus decisiones que toma a ojo, con ese margen de error. En el resto juega como el
+   * equilibrio. Va en el mismo orden: al leer lo que hizo y al predecir lo que hará.
+   */
+  byEyeReading: 0.3,
+  byEyeAhead: 0.15,
+  /**
    * Cuánto puede separarse un jugador desconocido de la referencia (desviación típica en logit).
    * Con 0,8, una frecuencia de referencia del 50 % queda entre el 17 % y el 83 % en 19 de cada 20.
    */
@@ -32,4 +38,6 @@ export const ASSUMPTIONS = {
   loneSample: 0.15,
   /** Diferencias de EV menores que esta fracción del bote se tratan como empate. */
   tie: 0.015,
+  /** Margen para considerar que dos jugadas valen lo mismo en el equilibrio, que nunca es exacto. */
+  evenInTheory: 0.03,
 } as const;

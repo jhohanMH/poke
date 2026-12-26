@@ -9,7 +9,7 @@ import type { Move } from "@/strategy/betting";
 import { readHand } from "@/strategy/hand-reading";
 import { icm } from "@/strategy/icm";
 import { compatible, toHands } from "@/strategy/matchup";
-import { drop, effectOf, Evaluator, groupCards, HumanModel } from "@/strategy/play-tree";
+import { drop, effectOf, Evaluator, EXACT, groupCards, HumanModel, READING } from "@/strategy/play-tree";
 import { act, NEUTRAL, type NodePolicy } from "@/strategy/policy";
 import { EFFORT } from "@/strategy/read-line";
 import { Solver, type DecisionNode } from "@/strategy/solver";
@@ -109,13 +109,13 @@ describe("rival humano sobre el equilibrio", () => {
     const eva = new Evaluator(hands[0], 20);
     for (let i = 0; i < hands[1].n; i += 17) {
       const cards: [Card, Card] = [hands[1].a[i], hands[1].b[i]];
-      const tree = model.tree(solver.root, board, 1, cards, reach, 0);
+      const tree = model.tree(solver.root, board, 1, cards, reach, EXACT);
       expect(eva.mean(tree, drop(hands[0].w, hands[0], ...cards))).toBeCloseTo(out[i] / all[i], 6);
     }
   });
   it("conserva las frecuencias del equilibrio y las tendencias las mueven", () => {
     const node = solver.root.next[0] as DecisionNode;
-    const policy = model.policy(node, board, reach, 0.05);
+    const policy = model.policy(node, board, reach, READING);
     const shares = (tilt = NEUTRAL) => {
       const probs = node.moves.map(() => new Float64Array(hands[1].n));
       act(policy, tilt, probs);
@@ -224,8 +224,11 @@ describe("análisis de una decisión", () => {
     const a = run({});
     expect([a.pot, a.toCall]).toEqual([40, 20]);
     expect(a.needed).toBeCloseTo(1 / 3, 9);
-    const sure = run({ beliefs: observeCount(stranger(), "bluff", 400, 160, 0.4) });
-    expect(Math.abs(ev(sure, "call") - (sure.equity * 60 - 20))).toBeLessThan(0.8);
+    // La equity, el rango enseñado y el EV salen de las mismas manos: la cuenta cuadra con cualquier lectura.
+    for (const beliefs of [stranger(), observeCount(stranger(), "bluff", 10, 9, 0.4), observeCount(stranger(), "bluff", 12, 1, 0.4)]) {
+      const x = run({ beliefs });
+      expect(ev(x, "call")).toBeCloseTo(x.equity * 60 - 20, 6);
+    }
   });
   it("si nunca farolea, pagar vale menos; si farolea de más, vale más", () => {
     const [no, some, often] = [observeCount(stranger(), "bluff", 20, 0, 0.35), stranger(), observeCount(stranger(), "bluff", 20, 17, 0.35)].map((beliefs) => run({ beliefs }));
@@ -250,10 +253,22 @@ describe("análisis de una decisión", () => {
     const blocker = run({ ...flush, hero: two("Kc Qh") });
     const clean = run({ ...flush, hero: two("Kc Qd") });
     const lost = (a: typeof blocker) => a.blockers.removed.find((r) => r.made === "flush");
-    expect(lost(blocker)!.before - lost(blocker)!.after).toBeCloseTo(3, 0);
+    // De sus cuatro colores posibles solo queda AhJh.
+    expect(lost(blocker)!.after / lost(blocker)!.before).toBeGreaterThan(0.15);
+    expect(lost(blocker)!.after / lost(blocker)!.before).toBeLessThan(0.4);
     expect(lost(clean)).toBeUndefined();
     expect(blocker.equity).toBeGreaterThan(clean.equity);
     expect(blocker.blockers.worth!).toBeGreaterThan(0);
+  });
+  it("contra un desconocido no farolea donde el equilibrio se retira siempre", () => {
+    // Nada en la mano, me apuestan tres cuartos y queda mucho detrás: subir sería contar con un error suyo.
+    const a = run({ hero: two("Qs Js"), pot: 20, stack: 90, line: [[move("bet", 15)]] });
+    const pick = a.lines[a.plan.pick];
+    expect(pick.move.kind).toBe("fold");
+    expect(Math.max(...a.lines.filter((l) => l.move.kind === "raise").map((l) => l.theory))).toBeLessThan(0);
+    // Quien apuesta tres cuartos de bote puede llevar cerca de un 30 % de faroles, no la mitad.
+    expect(a.bluffs!).toBeGreaterThan(0.15);
+    expect(a.bluffs!).toBeLessThan(0.42);
   });
   it("los premios encarecen pagar", () => {
     const chips = run({});

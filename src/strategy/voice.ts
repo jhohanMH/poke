@@ -142,7 +142,13 @@ function readingText(r: ActionReading, unit: string): string | null {
   if (known.length < 2) return null;
   const most = known.reduce((a, b) => (b[1] > a[1] ? b : a));
   const least = known.reduce((a, b) => (b[1] < a[1] ? b : a));
-  if (most[1] - least[1] < 0.12) return null;
+  if (most[1] - least[1] < 0.12) {
+    // Una acción que casi nadie haría dice poco en frecuencias y mucho en lo que deja detrás.
+    const [group] = known.reduce((a, b) => (Math.abs(r.after[b[0]] - r.before[b[0]]) > Math.abs(r.after[a[0]] - r.before[a[0]]) ? b : a));
+    const [before, after] = [r.before[group], r.after[group]];
+    if (Math.abs(after - before) < 0.1) return null;
+    return `En el ${STREET[r.street]} ${actionText(r, unit)}, y eso cambia lo que le queda: ${GROUP_NAME[group]}, del ${pct(before)} al ${pct(after)}.`;
+  }
   return `En el ${STREET[r.street]} ${actionText(r, unit)}: ${WITH[most[0]]} lo haría ${outOf(most[1])} veces; ${WITH[least[0]]}, ${least[1] < 0.015 ? "casi nunca" : `solo ${Math.round(100 * least[1])}`}.`;
 }
 
@@ -201,7 +207,10 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
   const pick = lines[plan.pick];
   const other = lines[plan.runnerUp];
   const prize = a.unit === "prize" && !!purse;
-  const money = (x: number) => (prize ? `${two.format((100 * x) / purse!)} % de los premios` : `${num(x)} ${unit}`);
+  const money = (x: number) => {
+    const share = prize ? (100 * x) / purse! : 0;
+    return prize ? `${two.format(Math.abs(share) < 0.005 ? 0 : share)} % de los premios` : `${num(x)} ${unit}`;
+  };
   const ev = (x: number) => `${x > (prize ? 0.00005 * purse! : 0.05) ? "+" : ""}${money(x)}`;
   const name = (l: LineReport) => moveName(l.move, toCall, unit);
   const size = (l: LineReport) => (l.move.kind === "bet" && !l.move.allIn ? `, ${fractionName(l.move.to / pot)}` : "");
@@ -257,7 +266,9 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
     if (gain > ASSUMPTIONS.tie * pot * (prize ? purse! / 1000 : 1)) out.push(tempted(a, { say, name, ev, gain }));
   }
   const gap = Math.abs(plan.gap);
-  if (plan.best === plan.pick && other !== pick && gap < Math.max(plan.gapError, prize ? 0 : 0.01 * pot)) out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${!prize && gap < 0.05 ? `menos de ${money(0.1)}` : money(gap)} de diferencia${gap < plan.gapError ? ", y mis cuentas pueden fallar por más" : ""}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
+  // Solo se dice que da igual si tampoco el equilibrio distingue entre las dos.
+  const even = a.unit === "prize" || Math.abs(pick.theory - other.theory) < ASSUMPTIONS.evenInTheory * pot;
+  if (even && plan.best === plan.pick && other !== pick && gap < Math.max(plan.gapError, prize ? 0 : 0.01 * pot)) out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${!prize && gap < 0.05 ? `menos de ${money(0.1)}` : money(gap)} de diferencia${gap < plan.gapError ? ", y mis cuentas pueden fallar por más" : ""}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
 
   const flips = a.flips.filter(visible);
   const range = rangeText(a, name);
@@ -267,17 +278,18 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
   const against = `${Math.round(a.combos)} combinaciones ponderadas: ${mixText(a.mix.his)}. Gano ${outOf(a.equity)} contra ese rango.`;
   const answers = pick.responses.filter((r) => r.probability >= 0.005);
   const formula = answers.length ? answers.map((r) => `${pct(r.probability)} ${ANSWER[r.kind]}${r.kind === "raise" || r.kind === "bet" ? ` ${num(r.to)}` : ""} × ${ev(r.ev)}`).join(" + ")
-    : pick.move.kind === "fold" ? "referencia de la cuenta"
     : river && !prize ? (pick.move.kind === "call" ? `${pct(a.equity)} × ${num(pot + toCall)} − ${num(toCall)}` : `${pct(a.equity)} × ${num(pot)}`)
     : river ? "premio esperado al enseñar" : "media de las cartas por venir, jugando lo mejor en cada una";
   const error = plan.gapError * (prize ? 100 / purse! : 1);
+  const call = lines.find((l) => l.move.kind === "call");
   return {
     headline: cap(name(pick)) + size(pick),
     thoughts: out,
     audit: {
       why: pick === other ? `${cap(name(pick))} es la única opción.` : `${cap(name(pick))} da ${ev(pick.ev)}; ${name(other)}, ${ev(other.ev)}. Diferencia ${ev(plan.gap)}, con un error de cálculo de ${error < 0.05 ? "menos de 0,1" : `±${num(error)}`}.`,
       against,
-      value: `${ev(pick.ev)} = ${formula}. Entre ${ev(pick.low)} y ${ev(pick.high)} en 8 de cada 10 versiones del rival.`,
+      value: call && pick.move.kind === "fold" ? `Retirarme es el cero de la cuenta. ${cap(name(call))} da ${ev(call.ev)}${river && !prize ? ` = ${pct(a.equity)} × ${num(pot + toCall)} − ${num(toCall)}` : ""}, y queda entre ${ev(call.low)} y ${ev(call.high)} en 8 de cada 10 versiones del rival.`
+        : `${ev(pick.ev)} = ${formula}. Entre ${ev(pick.low)} y ${ev(pick.high)} en 8 de cada 10 versiones del rival.`,
       invalidates: [
         ...flips.map((f) => `Si ${conductText(f)}, mejor ${name(lines[f.to])}.`),
         ...range,

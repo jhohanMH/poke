@@ -185,9 +185,19 @@ export function groupCards(
 /** Parte del rango rival que sigue ante una apuesta de dos tercios si quien apuesta no regala nada. */
 const CONTINUES = 0.6;
 
+/** Lo impreciso que es un jugador: margen de EV que confunde, en fracción del bote, y cuántas veces decide a ojo. */
+export interface Blur {
+  noise: number;
+  share: number;
+}
+export const READING: Blur = { noise: ASSUMPTIONS.noiseReading, share: ASSUMPTIONS.byEyeReading };
+export const AHEAD: Blur = { noise: ASSUMPTIONS.noiseAhead, share: ASSUMPTIONS.byEyeAhead };
+export const EXACT: Blur = { noise: 0, share: 0 };
+
 /**
- * Convierte un subjuego resuelto en la forma de jugar de una persona: elige más lo que más vale,
- * confunde lo que vale casi igual y conserva la frecuencia de cada acción que da el solver.
+ * Convierte un subjuego resuelto en la forma de jugar de una persona. Casi siempre hace lo que dice
+ * el equilibrio, con su misma mezcla; el resto decide a ojo: elige más lo que más vale y confunde lo
+ * que vale casi igual. En conjunto conserva la frecuencia de cada acción.
  */
 export class HumanModel {
   private readonly q: Pair<Map<DecisionNode, Float32Array>> = [new Map(), new Map()];
@@ -208,8 +218,15 @@ export class HumanModel {
     }
   }
 
+  /** EV de cada jugada de una mano si los dos siguen el equilibrio, respecto al inicio de la calle. */
+  theory(node: DecisionNode, hand: number): number[] {
+    const q = this.q[node.player].get(node);
+    const { n } = this.solver.input.hands[node.player];
+    return node.moves.map((_, m) => q?.[m * n + hand] ?? 0);
+  }
+
   /** Cómo juega este nodo quien tiene el turno. `reach` son los pesos de ambos al llegar. */
-  policy(node: DecisionNode, board: readonly Card[], reach: Pair<Float64Array>, noise: number): NodePolicy {
+  policy(node: DecisionNode, board: readonly Card[], reach: Pair<Float64Array>, { noise, share }: Blur): NodePolicy {
     const { solver } = this;
     const own = reach[node.player];
     const n = own.length;
@@ -220,7 +237,7 @@ export class HumanModel {
     const odds = new Float64Array(k * n);
     const total = mass(own);
     const q = this.q[node.player].get(node);
-    if (!noise || !q || total <= 0) {
+    if (!noise || !share || !q || total <= 0) {
       for (let m = 0; m < k; m++) odds.set(exact[m], m * n);
       const plain: NodePolicy = { moves: node.moves, odds, n, strong };
       if (total > 0) plain.shift = calibrate(plain, own);
@@ -238,7 +255,7 @@ export class HumanModel {
       for (let i = 0; i < n; i++) s += p[i] * own[i];
       return Math.min(1, Math.max(1e-4, s / total));
     });
-    const probs = exact;
+    const probs = Array.from({ length: k }, () => new Float64Array(n));
     for (let round = 0; round < 12; round++) {
       act(policy, NEUTRAL, probs);
       let worst = 0;
@@ -252,6 +269,8 @@ export class HumanModel {
       }
       if (worst < 0.003) break;
     }
+    act(policy, NEUTRAL, probs);
+    for (let m = 0; m < k; m++) for (let i = 0; i < n; i++) odds[m * n + i] = (1 - share) * exact[m][i] + share * probs[m][i];
     policy.shift = calibrate(policy, own);
     return policy;
   }
@@ -288,7 +307,7 @@ export class HumanModel {
 
   /** Árbol de decisiones desde un nodo, visto con mis cartas. */
   tree(
-    from: SolverNode, board: readonly Card[], seat: 0 | 1, cards: readonly [Card, Card], reach: Pair<Float64Array>, noise: number = ASSUMPTIONS.noiseAhead,
+    from: SolverNode, board: readonly Card[], seat: 0 | 1, cards: readonly [Card, Card], reach: Pair<Float64Array>, blur: Blur = AHEAD,
   ): PlayNode {
     const { solver } = this;
     const { hands } = solver.input;
@@ -334,7 +353,7 @@ export class HumanModel {
             solver.average(node, r[seat], probs);
             return { type: "mine", moves: node.moves, next: follow(probs) };
           }
-          const policy = this.policy(node, full, r, noise);
+          const policy = this.policy(node, full, r, blur);
           act(policy, NEUTRAL, probs);
           return { type: "his", policy, next: follow(probs) };
         }

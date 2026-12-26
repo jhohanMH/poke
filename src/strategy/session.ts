@@ -3,7 +3,7 @@ import { COMBO_A, COMBO_B, comboIndex } from "@/worker/equity";
 import { evaluate7 } from "@/worker/evaluator";
 import { createRng } from "@/worker/rng";
 import { analyseSpot, type Analysis } from "./analyse-spot";
-import { ASSUMPTIONS } from "./assumptions";
+import { READING } from "./play-tree";
 import { buildStreet, follow, type Move } from "./betting";
 import type { Pair } from "./matchup";
 import { act, type Tilt } from "./policy";
@@ -208,7 +208,7 @@ export class Session {
         this.options = reading.fine ? end.moves : this.ahead();
         return this.view(null);
       }
-      const policy = stage.model.policy(end, stage.board, stage.reach, ASSUMPTIONS.noiseReading);
+      const policy = stage.model.policy(end, stage.board, stage.reach, READING);
       const probs = end.moves.map(() => new Float64Array(policy.n));
       act(policy, this.tilt, probs);
       const mine = stage.hands[1 - seat].id.indexOf(comboIndex(...this.villain));

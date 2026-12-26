@@ -30,8 +30,8 @@ function MixBar({ mix }: { mix: Mix }) {
 }
 
 /** Mis opciones en una escala común: el punto es la media y la barra, 8 de cada 10 versiones del rival. */
-function Comparison({ lines, pick, chosen, toCall, show }: {
-  lines: readonly LineReport[]; pick: number; chosen?: number; toCall: number; show: (x: number) => string;
+function Comparison({ lines, pick, chosen, toCall, show, showTheory }: {
+  lines: readonly LineReport[]; pick: number; chosen?: number; toCall: number; show: (x: number) => string; showTheory: boolean;
 }) {
   const low = Math.min(0, ...lines.map((l) => l.low));
   const high = Math.max(0, ...lines.map((l) => l.high));
@@ -56,7 +56,7 @@ function Comparison({ lines, pick, chosen, toCall, show }: {
               {l.move.kind !== "fold" && <>Entre {show(l.low)} y {show(l.high)}. </>}
               {l.purpose && <>{PURPOSES[l.purpose]}. </>}
               {answers.length > 0 && <>Él {answers.map(([k, p]) => `${ANSWERS[k]} ${pct(p)}`).join(", ")}. </>}
-              El equilibrio la usa el {pct(l.frequency)}.
+              En equilibrio la usaría el {pct(l.frequency)}{showTheory && l.move.kind !== "fold" ? ` y daría ${num(l.theory)}` : ""}.
             </p>
           </li>
         );
@@ -67,7 +67,11 @@ function Comparison({ lines, pick, chosen, toCall, show }: {
 
 export function Reasoning({ study, unit, purse, chosen }: { study: Study; unit: string; purse?: number; chosen?: number }) {
   const { analysis: a, explanation: e } = study;
-  const show = (x: number) => (a.unit === "prize" && purse ? `${x > 0 ? "+" : ""}${((100 * x) / purse).toLocaleString("es", { maximumFractionDigits: 2 })} %` : `${x > 0.05 ? "+" : ""}${num(x)}`);
+  const show = (x: number) => {
+    if (a.unit !== "prize" || !purse) return `${x > 0.05 ? "+" : ""}${num(x)}`;
+    const share = (100 * x) / purse;
+    return `${share > 0.005 ? "+" : ""}${(Math.abs(share) < 0.005 ? 0 : share).toLocaleString("es", { maximumFractionDigits: 2 })} %`;
+  };
   return (
     <section aria-label="Razonamiento" data-testid="reasoning" className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 rounded-2xl border border-accent/20 bg-panel p-4">
@@ -76,7 +80,7 @@ export function Reasoning({ study, unit, purse, chosen }: { study: Study; unit: 
       </div>
       <div className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
         <h4 className="flex items-baseline justify-between gap-2 text-sm font-semibold">Mis opciones <span className="text-xs font-normal text-muted">EV en {a.unit === "prize" ? "% de los premios" : unit}, frente a retirarme</span></h4>
-        <Comparison lines={a.lines} pick={a.plan.pick} chosen={chosen} toCall={a.toCall} show={show} />
+        <Comparison lines={a.lines} pick={a.plan.pick} chosen={chosen} toCall={a.toCall} show={show} showTheory={a.unit === "chips"} />
       </div>
       <div className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
         <h4 className="text-sm font-semibold">Con qué llega él</h4>
@@ -96,7 +100,7 @@ export function Reasoning({ study, unit, purse, chosen }: { study: Study; unit: 
           <div><dt className="text-xs text-muted">Cálculo</dt><dd>{a.stats.map((s) => `${STREETS[s.street]}: ${s.iterations} pasadas${s.exploitability === null ? "" : `, a ${(100 * s.exploitability).toLocaleString("es", { maximumFractionDigits: 2 })} % del bote del equilibrio`}${s.sampled ? ", con una muestra de cartas" : ""}`).join(". ")}.</dd></div>
         </dl>
         <p className="mt-3 text-xs leading-relaxed text-muted">
-          Es un equilibrio aproximado de este árbol, con estos tamaños y estos rangos supuestos; no una tabla GTO. Para predecirlo le supongo errores de hasta un {pct(ASSUMPTIONS.noiseAhead)} del bote y cambio de plan solo con {pct(ASSUMPTIONS.switchAt)} de confianza.
+          Es un equilibrio aproximado de este árbol, con estos tamaños y estos rangos supuestos; no una tabla GTO. Supongo que él sigue ese equilibrio y decide a ojo {pct(ASSUMPTIONS.byEyeAhead)} de las veces. Contra un desconocido elijo por equilibrio; me aparto solo con {pct(ASSUMPTIONS.switchAt)} de confianza y {ASSUMPTIONS.minEvidence} decisiones suyas vistas.
         </p>
       </details>
     </section>
