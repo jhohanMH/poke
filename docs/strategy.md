@@ -2,77 +2,83 @@
 
 Vive en `src/strategy/` y corre en su propio worker. Responde a una pregunta: con lo que se ve y lo que se supone, ¿qué jugada gana más de media, por cuánto y qué la cambiaría?
 
-**No da frecuencias GTO.** Resuelve un equilibrio aproximado de un árbol concreto, con rangos supuestos y pocos tamaños, y lo dice en pantalla.
+**No da frecuencias GTO universales.** Resuelve un juego concreto: estos rangos supuestos, estos tamaños y este stack. Y si la solución no es fiable en un punto, no da la cifra.
+
+## Quién decide qué
+
+| Pieza | Hace | No hace |
+| --- | --- | --- |
+| `engine/` (Rust → WebAssembly) | Resuelve el juego y da frecuencias y EV | Opinar |
+| `src/solver/verdict.ts` | Decide qué cifra se enseña y cuál no | Calcular ni redactar |
+| `src/strategy/analyse-spot.ts` | Rangos, bloqueadores, umbrales, respuestas del rival | Corregir el EV |
+| `src/strategy/voice.ts` | Contarlo con palabras | Añadir ningún número |
+
+En la app no hay ningún modelo de lenguaje. La redacción es código: recibe la cifra o la abstención ya decidida.
 
 ## Pasos de un análisis
 
-1. **Rangos de partida.** Los escribe el usuario: porcentajes del orden preflop o manos concretas. Son un supuesto visible.
-2. **Releer la línea** (`read-line.ts`). En cada calle se resuelve el subjuego con los rangos que quedaban. Cada acción vista multiplica el peso de cada mano por la probabilidad de haberla jugado así.
-3. **Modelo del rival** (`play-tree.ts`, `policy.ts`). Casi siempre hace lo que dice el equilibrio, con su misma mezcla. El resto de veces decide a ojo: confunde lo que vale casi lo mismo. En conjunto conserva la frecuencia de cada acción.
-4. **Tendencias** (`tendencies.ts`). Cuatro: se retira, sube, farolea y apuesta lo bueno. No son etiquetas, son distribuciones de probabilidad que se actualizan con cada acción por la regla de Bayes, exacta sobre una rejilla. En cada mano se aflojan un poco por si ha cambiado.
-5. **Comparar jugadas** (`analyse-spot.ts`). Cada opción se evalúa contra 32 versiones del rival compatibles con lo visto (16 en el flop). Sale el EV medio y el intervalo que cubre 8 de cada 10.
-6. **Elegir** con umbral. Contra un desconocido manda el EV de equilibrio; entre las jugadas que ahí valen lo mismo, la que más gana contra alguien que se equivoca algo. Se cambia de plan si la alternativa gana en al menos 8 de cada 10 versiones, hay 3 decisiones suyas vistas y la ventaja viene de lo observado, no del modelo.
-7. **Explicarlo** (`voice.ts`). Cada frase sale de un número del análisis; si el número no cambia nada, la frase no aparece.
+1. **Rangos de partida.** Son un supuesto visible y editable.
+2. **Releer la línea** (`read-line.ts`). En cada calle se resuelve el juego con los rangos que quedaban. Cada acción vista multiplica el peso de cada mano por la frecuencia con la que el equilibrio la juega así. Un 2 % de las acciones se da por fuera de guion.
+3. **Resolver la decisión**, con los importes exactos que se han apostado.
+4. **Filtrar** (`verdict.ts`): cada jugada sale con cifra o con el motivo de no tenerla.
+5. **Umbrales.** Si el rival se retira más o menos que en la solución, el EV de apostar cambia en línea recta. De ahí sale la frecuencia exacta en la que otra jugada pasa a ser mejor.
+6. **Tendencias** (`tendencies.ts`). Lo visto del rival no mueve ningún EV. Dice con qué probabilidad ya ha pasado de ese umbral. Con un 80 % o más y al menos 3 decisiones suyas vistas, se cambia de jugada, sin cifra.
+7. **Explicarlo.**
 
-## Supuestos
+## Cuándo se calla
 
-Todos en `assumptions.ts`. Son el punto de partida, no estadísticas de nadie.
+| Motivo | Regla | Por qué |
+| --- | --- | --- |
+| La jugada casi no se usa | El equilibrio llega a ella menos de un 10 % en turn y river o un 20 % en el flop; si esta mano no la usa, un 15 % en el turn y un 20 % en las demás | El equilibrio no fija ahí una respuesta única: dos soluciones igual de buenas dan números distintos |
+| No se ha asentado | Lo que se mueve el EV al final del cálculo, o entre dos formas de medirlo, más una parte del error global, pasa del 0,35 % del bote en el river, 0,5 % en el turn o 0,65 % en el flop | Aún no es un resultado. Si el cálculo se corta por tiempo, el turn pide un 0,2 % y las otras calles no dan cifra |
+| Es frágil | En el river, resuelto dos veces por caminos distintos, cambia más de un 0,5 % del bote | Hay varias soluciones igual de buenas en las que esa mano vale distinto |
+| Rango muy corto | A un rango le quedan menos de 60 manos antes del river: casi solo botes de 4-bet | Se sabe qué hace el conjunto de los AK, no cada uno |
+| Vale varios botes | Más de 1 bote en el flop, 2 en el turn o 1,5 en el river | El veredicto es claro; cuánto se cobra depende de detalles que bailan |
+| La línea no existe | Alguna acción se hace menos de un 5 % | Los rangos que salen de ella valen poco. Por debajo del 2 % tampoco se sugiere jugada |
+| Hay premios y no llega para pagar | La equity queda por debajo de la que pide el ICM en el river | La solución está en fichas: se corrige la jugada, no la cifra |
 
-| Supuesto | Valor |
-| --- | --- |
-| Decisiones que toma a ojo, al leer lo que ya hizo | 30 %, confundiendo hasta un 5 % del bote |
-| Las mismas, al predecir lo que hará | 15 %, confundiendo hasta un 2 % del bote |
-| Jugadas que se dan por iguales en el equilibrio | Hasta un 3 % del bote de diferencia |
-| Cuánto puede separarse un desconocido de la referencia | 0,8 en logit: un 50 % queda entre 17 % y 83 % en 19 de 20 |
-| Probabilidad de que cambie de juego en cada mano | 2 % |
-| Umbral para cambiar de plan | 80 % y 3 decisiones vistas |
-| Acción rara | Menos del 5 % en la referencia: no se construye nada fino sobre ella |
+Sin cifra quedan el rango, la mesa, los bloqueadores, el precio exacto y la equity contra el rango supuesto. Se presentan como lo que son: una guía, no un veredicto.
 
-Una tendencia mueve la **frecuencia global**, que es lo observable. Las manos dudosas cambian primero y las claras casi no se mueven.
+## Motor
 
-El rango que se enseña es la mezcla de todas las versiones del rival, cada una con el peso de lo bien que explica la mano. Por eso en el river la cuenta cuadra exacta: EV de pagar = equity × bote final − lo que pago.
+`engine/`, en Rust y sin dependencias. El mismo código calcula las referencias en el ordenador y corre en el móvil.
 
-## Solver
+- **CFR con descuento** sobre rangos de hasta 1326 combinaciones, con eliminación exacta de cartas.
+- **Carriles:** en cada mesa completa se resuelven a la vez todas las líneas de apuestas, porque comparten el orden de las manos. Es lo que hace posible el flop.
+- **Turn y river:** todas las cartas, cada mano por separado.
+- **Flop:** todas las cartas de turn y 16 de river por cada una. El reparto del bote sin apuestas se calcula con las 48; la muestra solo estima lo que añaden las apuestas, y se corrige según las veces que cada mano acaba en cada franja de fuerza. En el river las manos se juntan en 128 grupos, ordenadas por fuerza y por lo que bloquean.
+- **Varios workers:** cada uno lleva unas cartas; en cada media vuelta suman resultados. No necesita memoria compartida.
 
-CFR con descuento sobre rangos de hasta 1326 combinaciones, con eliminación exacta de cartas. El river y el turn recorren todas las cartas. Medido con `bench/solver.ts` en un Xeon a 2,1 GHz; **falta medir en Android**.
+- **Temblor que se apaga:** al principio un 2 % de cada decisión se juega al azar, y va bajando hasta casi nada. Muchas situaciones tienen infinitos equilibrios igual de buenos en los que una misma mano vale cosas distintas; el temblor deja en pie el que también juega bien donde casi nadie llega. Con él, el river pasó de 261 cifras fuera de tolerancia a ninguna con las mismas vueltas, y el turn necesita la mitad.
 
-| Calle | Iteraciones en la app | Tiempo | Lo que ganaría quien conociera la estrategia |
-| --- | --- | --- | --- |
-| River | 150 | 60 a 100 ms | menos del 0,1 % del bote |
-| Turn | 45 | 0,9 a 1,2 s | 0,5 % del bote |
-| Flop | 30 por muestra, 3 muestras | 7 a 10 s | 2 % del bote en su árbol reducido |
+El calendario de descuento importa más de lo que parece. Varias combinaciones convergían antes, pero a mitad del cálculo el error de algunas situaciones se disparaba de golpe. La elegida no lo hace en ninguna de las doce probadas.
 
-Un 0,1 % de cada mano toma caminos que no le convienen, a propósito: así se aprende también a jugar donde casi nadie llega, que es donde acaba quien se equivoca.
+| Calle | Vueltas | Tiempo con 4 workers en un Xeon a 2,1 GHz |
+| --- | --- | --- |
+| River | 1.600, dos veces | 0,4 a 1,2 s |
+| Turn | 400 | 0,4 a 2,8 s |
+| Flop | 250 | 5 a 27 s |
 
-**El flop es el punto débil.** Con las 47 cartas de turn y 20 de river tarda unos 50 s por decisión, demasiado para un móvil. La app usa 6 cartas de turn y 4 de river por muestra, agrupadas por lo que hacen con mi mano, y promedia tres muestras. Comparación en EV (bote de 6):
+**Falta medir en Android.**
 
-| Mesa y mano | Pasar | Apostar 2 | Apostar 4,5 |
-| --- | --- | --- | --- |
-| K♥9♥4♠, A♥5♥ | 5,71 (5,93) | 6,76 (7,34) | 7,18 (7,46) |
-| K♥9♥4♠, K♦J♠ | 7,10 (7,26) | 7,92 (8,22) | 8,06 (8,33) |
-| K♥9♥4♠, 7♣7♦ | 2,95 (3,00) | 2,99 (3,07) | 2,86 (3,08) |
-| J♥10♥4♠, 9♣8♣ | 4,21 (4,06) | 4,87 (4,63) | 5,11 (5,24) |
-| 8♦5♣2♠, A♣Q♦ | 4,55 (4,28) | 5,12 (5,16) | 5,60 (5,09) |
+## Validación
 
-Entre paréntesis, con 47 y 20 cartas (`bench/flop-sample.mts`). En las cinco se mantiene si conviene apostar o pasar; el EV se desvía hasta 0,58, un 10 % del bote. Por eso el flop enseña siempre su error. Si el móvil es lento y solo da tiempo a una muestra, se supone un 15 %.
+Ver `docs/validation.md`. Cada compilación compara lo que enseñaría la app con soluciones exactas y falla si algo se aparta más de un 2 % del bote.
 
 ## Premios (ICM)
 
-Malmuth-Harville exacto hasta 12 jugadores (`icm.ts`). Las fichas se convierten en premio esperado solo para mí: el rival se resuelve en fichas. En una burbuja él también debería cerrarse, así que el resultado es prudente pero no exacto.
+Malmuth-Harville exacto hasta 12 jugadores (`icm.ts`). Se usa para saber qué equity hace falta al pagar. El EV después del flop va siempre en fichas.
 
 ## All-in o fold con toda la mesa
 
-`gto/table-push-fold.ts`: de 2 a 9 jugadores, ante y premios, por juego ficticio. Se resuelve en el dispositivo (6 jugadores, 0,5 s; 9 jugadores, 1,2 s). Mano a mano reproduce la solución ya contrastada. Es solo ESE juego: sin limps, subidas menores ni un tercer jugador en el bote.
+`gto/table-push-fold.ts`: de 2 a 9 jugadores, ante y premios, por juego ficticio. Se resuelve en el dispositivo (6 jugadores, 0,5 s; 9 jugadores, 1,2 s).
 
 ## Partida contra un rival
 
-`session.ts` reparte manos inventadas desde el turn. El rival juega el modelo anterior con tendencias ocultas que cambian con probabilidad 10 % por mano. Lo aprendido sale solo de lo que hace; las cartas que no se habrían enseñado se muestran para estudiar y no cuentan.
-
-Comprobado en 12 partidas simuladas de 20 manos, con las 33 tendencias que no cambiaron durante la partida: si el rival se apartaba claramente de lo normal, la lectura acertó el sentido en 19 de 20 casos. El intervalo del 80 % contuvo el valor real en 22 de 33 (67 %): se queda corto con los rivales más extremos.
+`session.ts` reparte manos inventadas desde el turn. El rival juega la solución inclinada por tendencias ocultas que cambian con probabilidad 10 % por mano. Una tendencia mueve la **frecuencia global**, que es lo observable: las manos dudosas cambian primero. Lo aprendido sale solo de lo que hace; las cartas que no se habrían enseñado se muestran para estudiar y no cuentan.
 
 ## Límites
 
-- Solo mano a mano después del flop. Con más rivales queda la equity.
-- Un tamaño de subida por calle y sin resubidas.
-- El rival de referencia no se adapta a mí.
-- Cero comisión.
+- Solo mano a mano después del flop. Con más rivales no hay solución y no se da cifra.
+- Pocos tamaños: uno o dos para el rival y las calles futuras, hasta tres para mi decisión.
+- Los EV miden el juego que se ha planteado. Si los rangos supuestos están mal, el número es exacto para otra partida.

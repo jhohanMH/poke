@@ -3,7 +3,7 @@ import { parseCombos } from "@/gto/range-parser";
 import { cardName, parseCards } from "@/shared/cards";
 import { buildStreet, follow } from "@/strategy/betting";
 import { addShowdown, compatible, makeShowdown, Runouts, strengths, toHands, twins, type Hands } from "@/strategy/matchup";
-import { Solver, type DecisionNode, type Policy } from "@/strategy/solver";
+import { Solver, type DecisionNode, type Policy } from "./reference-solver";
 import { computeEquity } from "@/worker/equity";
 import { evaluate7 } from "@/worker/evaluator";
 

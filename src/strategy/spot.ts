@@ -1,9 +1,8 @@
 import type { Card } from "@/shared/cards";
 import { icm } from "./icm";
-import type { Move, StreetMenu } from "./betting";
+import type { Move } from "./betting";
 import type { Pair } from "./matchup";
 import type { Beliefs } from "./tendencies";
-import type { Utility } from "./play-tree";
 
 /** Una decisión mano a mano después del flop, con todo lo que se sabe de cómo se llegó a ella. */
 export interface SpotInput {
@@ -19,6 +18,8 @@ export interface SpotInput {
   pot: number;
   /** Stack efectivo al empezar esa calle. */
   stack: number;
+  /** Quien apostó o subió por última vez antes de esa calle, si alguien lo hizo. */
+  initiative?: 0 | 1 | null;
   /** Acciones por calle desde `from`. La última lista termina cuando me toca. */
   line: readonly (readonly Move[])[];
   beliefs: Beliefs;
@@ -32,6 +33,10 @@ export interface Tournament {
   prizes: readonly number[];
 }
 
+/** Valor de ganar o perder unas fichas. */
+export type Utility = (net: number) => number;
+export const CHIPS: Utility = (net) => net;
+
 /** Valor para mí, en premio esperado, de ganar o perder fichas desde ese punto. */
 export function prizeUtility({ stacks, prizes }: Tournament, pot: number): Utility {
   const [me, villain, ...others] = stacks;
@@ -43,14 +48,3 @@ export function prizeUtility({ stacks, prizes }: Tournament, pot: number): Utili
     return v;
   };
 }
-
-/** Tamaños que se estudian. Los del rival son pocos a propósito: cada uno multiplica el árbol. */
-export const MENUS = {
-  /** En la calle que se juega: [rival y pasado, mi decisión]. */
-  3: { base: { bets: [0.5], raises: [0.75], maxRaises: 1, shove: 1 }, focus: { bets: [0.33, 0.75], raises: [0.75], maxRaises: 1, shove: 1.2 } },
-  4: { base: { bets: [0.66], raises: [0.75], maxRaises: 1, shove: 1 }, focus: { bets: [0.33, 0.66, 1], raises: [0.75], maxRaises: 1, shove: 1.5 } },
-  5: { base: { bets: [0.33, 0.75], raises: [0.75], maxRaises: 1, shove: 2 }, focus: { bets: [0.33, 0.5, 0.75, 1, 1.5], raises: [0.5, 1], maxRaises: 1, shove: 2.5 } },
-} as const satisfies Record<number, { base: StreetMenu; focus: StreetMenu }>;
-
-/** Calles futuras dentro de un árbol: un tamaño y sin subidas. */
-export const LATER: StreetMenu = { bets: [0.66], raises: [], maxRaises: 0, shove: 1 };

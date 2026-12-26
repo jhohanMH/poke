@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { SLOTS, type Card, type SlotId } from "@/shared/cards";
+import { costOf } from "@/strategy/analyse-spot";
 import type { Move } from "@/strategy/betting";
 import { streetCost, streetState } from "@/strategy/line";
 import type { Note, SpotQuery, StrategyResponse } from "@/strategy/protocol";
@@ -26,6 +27,8 @@ export interface SpotDraft {
   ranges: readonly [RangeSpec, RangeSpec];
   /** Calle en la que valen el bote, el stack y los rangos: 3 flop, 4 turn, 5 river. */
   from: 3 | 4 | 5;
+  /** Quien apostó por última vez antes de esa calle. */
+  initiative: 0 | 1 | null;
   /** Acciones por calle desde `from`. */
   line: Move[][];
   notes: { folds: [number, number]; bluffs: [number, number] };
@@ -41,15 +44,15 @@ const streetName = (d: SpotDraft, s: number) => STREETS[d.from - 3 + s];
 const band = (from: number, to: number): RangeSpec => ({ kind: "band", from, to });
 /** Puntos de partida para no escribir desde cero. Son supuestos: se pueden cambiar. */
 const PRESETS = [
-  ["Subiste tú y te pagó la ciega grande", 1, 6, 97, [band(0.06, 0.45), band(0, 0.42)]],
-  ["Defendiste la ciega grande", 0, 6, 97, [band(0.06, 0.45), band(0, 0.42)]],
-  ["Bote resubido, resubiste tú", 0, 20, 90, [band(0, 0.1), band(0.04, 0.2)]],
-  ["Bote resubido, resubió él", 1, 20, 90, [band(0, 0.1), band(0.04, 0.2)]],
+  ["Subiste tú y te pagó la ciega grande", 1, 6, 97, [band(0.06, 0.45), band(0, 0.42)], 1],
+  ["Defendiste la ciega grande", 0, 6, 97, [band(0.06, 0.45), band(0, 0.42)], 1],
+  ["Bote resubido, resubiste tú", 0, 20, 90, [band(0, 0.1), band(0.04, 0.2)], 0],
+  ["Bote resubido, resubió él", 1, 20, 90, [band(0, 0.1), band(0.04, 0.2)], 0],
 ] as const;
 
 export const EMPTY_DRAFT: SpotDraft = {
   cards: Object.fromEntries(SLOTS.map((s) => [s, null])) as SpotDraft["cards"],
-  seat: 1, pot: 6, stack: 97, unit: "BB", ranges: PRESETS[0][4], from: 3, line: [[]],
+  seat: 1, pot: 6, stack: 97, unit: "BB", ranges: PRESETS[0][4], initiative: PRESETS[0][5], from: 3, line: [[]],
   notes: { folds: [0, 0], bluffs: [0, 0] }, tournament: { on: false, stacks: "", prizes: "" },
 };
 
@@ -59,7 +62,7 @@ const REFERENCE = { folds: 0.4, bluffs: 0.29 };
 export function draftFrom(d: PlayedDecision, cards: SpotDraft["cards"]): SpotDraft {
   const [fold] = d.notes;
   return {
-    ...EMPTY_DRAFT, cards, seat: d.seat, pot: d.pot, stack: d.stack, unit: "BB", ranges: d.ranges, from: d.from, line: d.line, played: d.played,
+    ...EMPTY_DRAFT, cards, seat: d.seat, pot: d.pot, stack: d.stack, unit: "BB", ranges: d.ranges, initiative: d.initiative, from: d.from, line: d.line, played: d.played,
     notes: { folds: fold ? [fold.times, fold.chances] : [0, 0], bluffs: [0, 0] },
     source: `Del video, en ciegas grandes (1 BB = ${num(d.blind)}). ${d.story}. La línea es la que se jugó; los rangos son una suposición mía: revísalos abajo.${fold ? ` En manos anteriores, ese asiento se retiró ${fold.times} de ${fold.chances} veces ante una apuesta. Si ha cambiado el jugador, bórralo.` : ""}`,
   };
@@ -112,7 +115,7 @@ export function toQuery(d: SpotDraft): SpotQuery | string {
   };
   add("fold", d.notes.folds, REFERENCE.folds);
   add("bluff", d.notes.bluffs, REFERENCE.bluffs);
-  return { hero: [h1, h2], board, seat: d.seat, from: d.from, ranges: d.ranges, pot: d.pot, stack: d.stack, line: d.line, notes, tournament, unit: d.unit };
+  return { hero: [h1, h2], board, seat: d.seat, from: d.from, ranges: d.ranges, pot: d.pot, stack: d.stack, initiative: d.initiative, line: d.line, notes, tournament, unit: d.unit };
 }
 
 const input = "h-11 w-full min-w-0 rounded-lg bg-felt px-3 text-base text-ink tabular-nums";
@@ -242,13 +245,13 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
     strategy.send({ type: "spot", id: asked.current.id, spot: query });
   };
   const slot = (id: SlotId) => <CardSlot key={id} name={NAMES[id]} card={cards[id]} active={active === id} onSelect={() => setActive(id)} />;
-  const lines = result?.study.analysis.lines ?? [];
+  const lines = result?.study.analysis.options ?? [];
   // La jugada real casi nunca coincide al céntimo con un tamaño estudiado: se compara con el más próximo.
   const near = draft.played && lines.map((l, i) => [i, l.move] as const).filter(([, m]) => m.kind === draft.played!.kind)
     .sort(([, a], [, b]) => Math.abs(a.to - draft.played!.to) - Math.abs(b.to - draft.played!.to))[0];
   const played = near?.[0];
-  const lost = result && played !== undefined ? lines[result.study.analysis.plan.pick].ev - lines[played].ev : 0;
-  const purse = tournament.on ? numbers(tournament.prizes).reduce((s, x) => s + x, 0) : undefined;
+  const lost = result && played !== undefined ? costOf(result.study.analysis, played) : null;
+  const wrong = lost !== null && lost > result!.study.analysis.margin;
   const count = (label: string, of: string, value: [number, number], change: (v: [number, number]) => void) => (
     <div className="grid grid-cols-2 gap-2">
       <NumberField label={label} value={value[0]} max={value[1] || 999} onChange={(n) => change([Math.round(n), Math.max(value[1], Math.round(n))])} />
@@ -265,14 +268,19 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
       <section aria-label="Cómo empezó" className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
         <label className="flex flex-col gap-1 text-sm text-muted">Cómo llegasteis al flop
           <select className={input} value="" onChange={(e) => {
-            const [, seat, pot, stack, r] = PRESETS[Number(e.target.value)];
-            set({ seat, pot, stack, ranges: r, unit: "BB", from: 3, source: undefined, line: Array.from({ length: Math.max(1, board - 2) }, () => []) });
+            const [, seat, pot, stack, r, initiative] = PRESETS[Number(e.target.value)];
+            set({ seat, pot, stack, initiative, ranges: r, unit: "BB", from: 3, source: undefined, line: Array.from({ length: Math.max(1, board - 2) }, () => []) });
           }}>
             <option value="" disabled>Rellenar con un ejemplo…</option>
             {PRESETS.map(([name], i) => <option key={name} value={i}>{name}</option>)}
           </select>
         </label>
-        <Segments label="Orden" value={String(draft.seat) as "0" | "1"} options={[["0", "Hablo primero"], ["1", "Hablo después"]]} onChange={(v) => set({ seat: Number(v) as 0 | 1, line: line.map(() => []) })} />
+        <label className="flex flex-col gap-1 text-sm text-muted">{draft.from === 3 ? "Quién subió antes del flop" : "Quién apostó por última vez antes"}
+          <select className={input} value={draft.initiative === null ? "" : draft.initiative === draft.seat ? "me" : "him"} onChange={(e) => set({ initiative: e.target.value === "" ? null : e.target.value === "me" ? draft.seat : ((1 - draft.seat) as 0 | 1) })}>
+            <option value="me">Yo</option><option value="him">Él</option><option value="">Nadie, o no lo sé</option>
+          </select>
+        </label>
+        <Segments label="Orden" value={String(draft.seat) as "0" | "1"} options={[["0", "Hablo primero"], ["1", "Hablo después"]]} onChange={(v) => set({ seat: Number(v) as 0 | 1, initiative: draft.initiative === null ? null : draft.initiative === draft.seat ? (Number(v) as 0 | 1) : ((1 - Number(v)) as 0 | 1), line: line.map(() => []) })} />
         <div className="grid grid-cols-3 gap-2">
           <NumberField label={`Bote en el ${STREETS[draft.from - 3].toLowerCase()}`} value={draft.pot} onChange={(pot) => set({ pot })} />
           <NumberField label="Stack efectivo" value={draft.stack} onChange={(stack) => set({ stack, line: line.map(() => []) })} />
@@ -336,10 +344,10 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
       )}
       {result && result.draft === draft && (
         <>
-          {played !== undefined && result.study.analysis.lines[played] && (
-            <p role="status" data-testid="versus" className={`font-semibold ${lost > 0.05 ? "text-warn" : "text-accent"}`}>{lost > 0.05 ? `En el video elegiste otra cosa: cuesta ${num(lost)} ${draft.unit} de media con estos supuestos.` : "En el video hiciste esto o algo equivalente."}</p>
+          {played !== undefined && (
+            <p role="status" data-testid="versus" className={`font-semibold ${wrong ? "text-warn" : lost === null ? "text-muted" : "text-accent"}`}>{lost === null ? "Lo que hiciste en el video queda sin comparar: falta una cifra fiable." : wrong ? `En el video elegiste otra cosa: cuesta ${num(lost)} ${draft.unit} de media con estos supuestos.` : "En el video hiciste esto o algo equivalente."}</p>
           )}
-          <Reasoning study={result.study} unit={draft.unit} purse={purse} chosen={played} />
+          <Reasoning study={result.study} unit={draft.unit} chosen={played} />
           {result.beliefs.seen.length > 0 && <RivalProfile beliefs={result.beliefs} />}
         </>
       )}

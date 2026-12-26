@@ -7,14 +7,14 @@ Entrenador de Hold’em para el móvil. Todo se calcula en el dispositivo.
 - **All-in o fold:** mano a mano o con toda la mesa, ante e ICM.
 - **Videos:** lee grabaciones terminadas de BCPoker con cartas, asientos, apuestas y ganador, y abre cada decisión en el analizador.
 
-Los rangos son supuestos editables, no tablas GTO.
+El EV sale de resolver la jugada en el dispositivo. Cada compilación compara más de 85.000 cifras con soluciones exactas y falla si una sola se aparta más de un 2 % del bote; donde no hay cifra fiable, la app lo dice y no la inventa. Los rangos son supuestos editables.
 
 ```
 npm ci
 npm run dev
 ```
 
-Reglas y estado del proyecto en `CLAUDE.md`. Decisiones en `docs/`. Evidencia en `research/bcpoker/`.
+Reglas y estado del proyecto en `CLAUDE.md`. Decisiones en `docs/`; la validación, en `docs/validation.md`. Evidencia en `research/bcpoker/`.
 
 ## Pruebas y versión local
 

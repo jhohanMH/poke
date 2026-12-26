@@ -1,5 +1,7 @@
 # Motor matemático
 
+Hay dos motores. El de equity y evaluación, en TypeScript, es este documento. El que resuelve decisiones después del flop es `engine/`, en Rust, y está en `docs/strategy.md`.
+
 Medido con `npm run bench` en un Xeon a 2,1 GHz con Node 22. **No predice un móvil**: falta medir en Android.
 
 ## Evaluador
@@ -24,8 +26,10 @@ Mismo algoritmo, percentil 50 en ms:
 | 10.000 iteraciones, 8 rivales | 5,9 | 1,3 | 1,6 |
 | Flop exacto, 1.070.190 repartos | 25 | 4,9 | 5,0 |
 
-**Decisión: TypeScript.** Cumple el límite de 40 ms con holgura y evita una segunda cadena de compilación y `wasm-unsafe-eval` en la CSP. SIMD no aporta: WebAssembly no puede consultar tablas en paralelo.
+**Decisión para la equity: TypeScript.** Cumple el límite de 40 ms con holgura. SIMD no aporta: WebAssembly no puede consultar tablas en paralelo.
 **Cuándo cambiar:** si el flop exacto supera 100 ms (p95) en un Android real. El prototipo está en `bench/wasm/`.
+
+**Decisión para el solver: Rust y WebAssembly con SIMD.** Aquí el trabajo es sumar y multiplicar columnas de números, que SIMD hace de cuatro en cuatro. En TypeScript, un flop con todas las cartas de turn costaba unos 50 s y se resolvía con una muestra que fallaba hasta un 10 % del bote. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly: ni `eval` ni conexiones. El binario (255 KB) va dentro del código, en `src/solver/engine-binary.ts`; `npm run engine` lo regenera y CI comprueba que corresponde a `engine/`.
 
 ## Equity
 

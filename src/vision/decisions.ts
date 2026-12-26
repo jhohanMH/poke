@@ -14,6 +14,8 @@ export interface PlayedDecision {
   pot: number;
   stack: number;
   line: Move[][];
+  /** Quien apostó o subió por última vez antes de esa calle, si sigue en la mano. */
+  initiative: 0 | 1 | null;
   /** Lo que hice de verdad. */
   played: Move;
   ranges: readonly [RangeSpec, RangeSpec];
@@ -111,6 +113,11 @@ export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = [
   if (stack <= 0) return "Ya no quedaban fichas por jugar.";
   const bb = (x: number) => Math.round((x / blind) * 100) / 100;
   const raiser = t.actions.filter((a) => a.street === 0 && a.kind === "raise").at(-1);
+  const before = t.actions.filter((a) => a.street < start.street && (a.kind === "raise" || a.kind === "bet"));
+  const lead = before.filter((a) => a.street === Math.max(...before.map((x) => x.street))).at(-1);
+  // Si la calle anterior se pasó entera, nadie lleva la iniciativa.
+  const passed = start.street > 3 && lead?.street !== t.streets[t.streets.indexOf(start) - 1]?.street;
+  const initiative = !lead || passed ? null : lead.seat === first.seat ? 0 : lead.seat === second.seat ? 1 : null;
   const line: Move[][] = [];
   const out: PlayedDecision[] = [];
   // En ciegas y con las mismas restas que hará el analizador, para que el último all-in cuadre.
@@ -126,7 +133,7 @@ export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = [
       if (a.seat === HERO)
         out.push({
           street: s.street as 3 | 4 | 5, time: a.time, from: start.street as 3 | 4 | 5, seat, pot: bb(start.pot), stack: bb(stack),
-          line: line.map((l) => [...l]), played: move, ranges: assumed(t, first.seat, second.seat), notes: foldsOf(villain, earlier.map((h) => h.table)), blind,
+          line: line.map((l) => [...l]), initiative, played: move, ranges: assumed(t, first.seat, second.seat), notes: foldsOf(villain, earlier.map((h) => h.table)), blind,
           story: raiser ? `${raiser.seat === HERO ? "Subiste tú" : raiser.seat === villain ? "Subió él" : "Subió otro jugador"} antes del flop` : "Nadie subió antes del flop",
         });
       line[line.length - 1].push(move);

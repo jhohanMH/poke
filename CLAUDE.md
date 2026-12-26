@@ -4,12 +4,14 @@
 
 PWA móvil para entrenar decisiones, revisar grabaciones terminadas y calcular equity y EV. Todo ocurre en el dispositivo.
 
-Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compiler, TypeScript estricto, Tailwind CSS 4, Web Workers, Vercel.
+Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compiler, TypeScript estricto, Tailwind CSS 4, Web Workers, motor en Rust compilado a WebAssembly, Vercel.
 
 ## Comandos
 
 - `npm run dev`: desarrollo (la cámara exige HTTPS o `localhost`; para probar en el móvil, `npm run dev -- --experimental-https`)
-- `npm run build`: genera `out/`
+- `npm run build`: valida el EV (unos 5 minutos) y genera `out/`. **Falla si una sola cifra se aparta más de un 2 % del bote.** Para compilar sin validar mientras se trabaja: `npx next build && node scripts/precache.mjs`
+- `npm run validate`: solo el arnés; con nombres de situaciones, solo esas
+- `npm run engine`: recompila `engine/` y actualiza `src/solver/engine-binary.ts`. Necesita Rust
 - `npm run typecheck`, `npm run lint`, `npm test`: deben pasar antes de cada commit
 - `npm run test:browser`: integración en Chromium; necesita `npm run build` antes y FFmpeg
 - `npm run bench`: rendimiento del motor
@@ -20,16 +22,19 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 1. **Cero llamadas externas en ejecución.** Ni APIs de IA, ni analítica, ni fuentes o scripts remotos. `output: "export"` elimina el servidor y la CSP de `vercel.json` (`connect-src 'self'`) bloquea el resto. No relajar ninguna de las dos.
 2. **Visión por zonas.** 7 zonas calibrables: 2 Hero, 3 Flop, 1 Turn, 1 River. Solo se procesa la esquina superior izquierda (rango y palo) a 15 FPS: umbral adaptativo, coincidencia de plantillas y color (baraja de 2 o 4 colores).
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
-4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; solver, tendencias y explicaciones, en `strategy.worker.ts`. Nunca en el hilo principal.
+4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
 6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales.
+7. **El EV sale de una solución o no sale.** Prohibido rellenar un hueco con una estimación: si `src/solver/verdict.ts` niega la cifra, se dice por qué y se razona con rangos, mesa y bloqueadores. La redacción (`voice.ts`) nunca calcula.
+8. **Sin arnés en verde no hay versión.** No subir la tolerancia ni quitar una situación porque falle. Quien cambie motor, menús o límites añade situaciones nuevas sin `tuned` y las examina.
 
 ## Decisiones de arquitectura
 
-- **Tres workers** (`vision`, `engine` y `strategy`): un fotograma lento no retrasa un cálculo ni al revés, y un análisis de varios segundos no bloquea la calculadora. Para cancelar un análisis se apaga su worker.
+- **Workers:** `vision`, `engine` y `strategy` son independientes: un fotograma lento no retrasa un cálculo ni al revés. `strategy` abre hasta cuatro `solver`, que suman resultados en cada media vuelta. Para cancelar un análisis se apaga su worker.
 - **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
 - **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
-- **Estrategia:** el rival es el equilibrio local más imprecisión y tendencias en distribución de probabilidad, nunca un perfil fijo. Umbral de cambio de plan y demás supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
+- **Estrategia:** la cifra sale de la solución. Lo visto del rival no mueve ningún EV: dice con qué probabilidad ya pasó del umbral en el que otra jugada es mejor. Supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
+- **Solver:** CFR con descuento en Rust, todas las líneas de river a la vez por carriles SIMD, y temblor que se apaga para elegir el equilibrio robusto. Validación en `docs/validation.md`.
 - **Explicaciones:** cada frase sale de un número del análisis. Primera persona, sin tono de manual ni relleno; `tests/voice.test.ts` lo vigila.
 - **Lo que no se integra** se anota con su motivo en `docs/proposals.md`.
 - **Cámara (pendiente):** `requestVideoFrameCallback` → `createImageBitmap` → transferencia al worker. Como máximo un fotograma en vuelo.
@@ -41,7 +46,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Bucles críticos:** arrays tipados preasignados, sin crear objetos por iteración.
 - **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
-- **Motor en TypeScript,** no WASM: datos y condición para cambiar en `docs/engine.md`. Plataforma en `docs/architecture.md`.
+- **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
 - **Lectura de píxeles por dos vías** (GPU y CPU): `recording.ts` prueba ambas en los primeros 24 fotogramas y sigue con la más rápida del dispositivo.
 - **Diagnóstico** (`src/diagnostics/`): el JSON exportado no lleva cartas, importes, nombres de archivo ni direcciones. `sanitise` quita dominios y parámetros, porque la URL de Vercel puede incluir un permiso de acceso.
 - **Demostración:** `src/demo/scenario.ts` es la verdad y `scripts/make-demo.mts` la dibuja. Tras cambiar una, regenerar la otra. No usa grabaciones reales.
@@ -70,8 +75,8 @@ La detección por cámara suma además los fotogramas de votación: a 15 FPS, ca
 ## Honestidad de los resultados
 
 - Los rangos preflop deben citar su fuente en `preflop-ranges.ts`. No inventar frecuencias ni llamarlas GTO sin un solver detrás.
-- Postflop se muestra EV frente a un rango supuesto, o un equilibrio aproximado de un árbol pequeño con su error. Eso no es GTO y la UI no debe decir que lo es.
-- El flop se resuelve con una muestra de cartas: su EV se desvía y siempre se enseña el margen.
+- Postflop se resuelve un juego concreto: rangos supuestos y pocos tamaños. Eso no es GTO universal y la UI no debe decir que lo es.
+- Toda cifra lleva el margen que se comprueba en cada compilación: el 2 % del bote. Lo que no llega a eso va sin cifra.
 
 ## Árbol de archivos
 
@@ -86,18 +91,23 @@ src/
 │   ├── equity.ts, rng.ts     exacta o Monte Carlo
 │   ├── odds.ts               pot odds, SPR, EV
 │   └── protocol.ts, client.ts
+├── solver/
+│   ├── engine-binary.ts      motor compilado de engine/; no editar
+│   ├── engine.ts, solve.ts   llamadas al motor, reparto entre workers y duda de cada cifra
+│   ├── situation.ts          lo que se resuelve y lo que devuelve, en el formato del motor
+│   ├── menus.ts, effort.ts   tamaños y vueltas; cambiarlos obliga a rehacer las referencias
+│   ├── verdict.ts            qué cifra se enseña y por qué se calla otra
+│   └── thinker.ts, arms.ts, solver.worker.ts
 ├── strategy/
 │   ├── strategy.worker.ts    entrada; protocol.ts y client.ts
-│   ├── analyse-spot.ts       EV por jugada, plan, bloqueadores, qué lo cambiaría
 │   ├── read-line.ts          relee la línea y estrecha los rangos
-│   ├── solver.ts, betting.ts equilibrio local (CFR con descuento) y árbol de apuestas
-│   ├── play-tree.ts          rival humano sobre el equilibrio; muestra de cartas del flop
-│   ├── policy.ts             cómo una tendencia mueve una frecuencia
+│   ├── analyse-spot.ts       jugadas, umbrales, bloqueadores
 │   ├── tendencies.ts         lo que se cree del rival y su evidencia
+│   ├── policy.ts, rival.ts   cómo una tendencia mueve una frecuencia
 │   ├── voice.ts              razonamiento en primera persona y auditoría
 │   ├── session.ts            partida contra un rival que cambia
 │   ├── icm.ts, spot.ts       premios, y formato de una decisión
-│   └── matchup.ts, hand-reading.ts, texture.ts, line.ts, ranges.ts, assumptions.ts, benchmark.ts
+│   └── matchup.ts, hand-reading.ts, texture.ts, line.ts, betting.ts, ranges.ts, assumptions.ts, benchmark.ts
 ├── vision/
 │   ├── vision.worker.ts      entrada del análisis de grabaciones
 │   ├── recording.ts          archivo de video → mosaicos
@@ -122,9 +132,11 @@ src/
 │   ├── table-push-fold.ts    all-in o fold de 2 a 9 jugadores con ante y premios
 │   └── decision.ts           EV de pagar
 └── components/               calculadora, all-in o fold, grabaciones, diagnóstico; strategy/ análisis y rival
-scripts/                      resolver push/fold, plantillas, evaluación, precache, HTML portátil
-bench/                        rendimiento del motor y del solver, y prototipo WASM
-tests/                        unitarias; browser/ usa Chromium
+engine/                       solver en Rust; bin/reference calcula las referencias
+validation/                   situaciones, soluciones exactas e informe del arnés
+scripts/                      validar EV, referencias, push/fold, plantillas, evaluación, precache, HTML portátil
+bench/                        rendimiento del motor de equity
+tests/                        unitarias; browser/ usa Chromium; reference-solver.ts contrasta el motor
 ```
 
 ## Estado (26-12-2026)
@@ -139,7 +151,7 @@ tests/                        unitarias; browser/ usa Chromium
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
 | 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
-| 7. Razonamiento estratégico | Hecho mano a mano: river y turn con todas las cartas, flop por muestra; falta medir en Android |
+| 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención; falta medir en Android |
 
 Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable, botes de tres o más después del flop.
 

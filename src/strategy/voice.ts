@@ -1,5 +1,6 @@
 import { RANKS, rankOf, suitOf, type Card } from "@/shared/cards";
-import type { Analysis, Flip, LineReport } from "./analyse-spot";
+import type { Doubt } from "@/solver/verdict";
+import type { Analysis, Option, Threshold } from "./analyse-spot";
 import { ASSUMPTIONS } from "./assumptions";
 import type { Move } from "./betting";
 import type { Group, HandReading, Made } from "./hand-reading";
@@ -7,8 +8,9 @@ import type { ActionReading, Mix } from "./read-line";
 import { shownBets, tally, trend, type Beliefs, type TrendKey } from "./tendencies";
 
 /**
- * Convierte un análisis en lo que pensaría en voz alta quien lo juega. Cada frase sale de un número
- * del análisis; si el número no existe o no cambia nada, la frase no aparece.
+ * Convierte un análisis en lo que pensaría en voz alta quien lo juega. Aquí no se calcula nada: cada
+ * frase sale de un número del análisis, y si una jugada va sin cifra se dice por qué y se razona con el
+ * rango, la mesa y los bloqueadores. `tests/voice.test.ts` comprueba que nunca se cuele una cifra negada.
  */
 export interface Explanation {
   headline: string;
@@ -30,8 +32,6 @@ export interface VoiceContext {
   beliefs: Beliefs;
   /** «BB» o «fichas». */
   unit: string;
-  /** Suma de los premios, si se juega con ellos. */
-  purse?: number;
   /** El análisis de la calle anterior de la misma mano. */
   previous?: Analysis;
 }
@@ -45,6 +45,11 @@ const one = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
 const two = new Intl.NumberFormat("es", { maximumFractionDigits: 2 });
 export const num = (x: number) => one.format(Math.abs(x) < 0.05 ? 0 : x);
 export const pct = (x: number) => `${Math.round(x * 100)}\u00a0%`;
+/**
+ * Con qué frecuencia usa el equilibrio una jugada con esta mano, sin número: en dos soluciones igual de
+ * buenas la misma mano puede mezclar de otra forma, así que un porcentaje diría más de lo que se sabe.
+ */
+export const often = (p: number) => (p >= 0.85 ? "casi siempre" : p >= 0.5 ? "la mayoría de las veces" : p >= 0.15 ? "a veces" : p >= 0.05 ? "pocas veces" : "casi nunca");
 /** «41 de cada 100», para no llenar el texto de porcentajes. */
 const outOf = (x: number) => `${Math.round(x * 100)} de cada 100`;
 const list = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
@@ -178,42 +183,35 @@ export function trendText(b: Beliefs, key: TrendKey): string | null {
 /** Tendencias de las que depende la jugada, primero la que más pesa. */
 function relevant(a: Analysis): TrendKey[] {
   if (a.toCall > 0) return ["bluff", "value"];
-  return a.lines[a.plan.pick].responses.some((r) => r.kind === "fold") ? ["fold", "raise"] : ["bluff", "fold"];
+  return a.options.some((o) => o.responses.some((r) => r.kind === "fold")) ? ["fold", "raise"] : ["bluff", "fold"];
 }
 
-function conductText(f: Flip): string {
-  const less = f.at < f.now;
-  const than = `${less ? "menos" : "más"} del ${pct(f.at)}`;
-  const now = `(calculo ${pct(f.now)})`;
-  switch (f.key) {
-    case "fold": return `se retira ${than} de las veces ${now}`;
-    case "raise": return `sube ${than} de las veces ${now}`;
-    case "bluff": return `${than} de sus apuestas son faroles ${now}`;
-    case "value": return `apuesta ${than} de sus manos buenas ${now}`;
-  }
+/** Lo que tendría que pasar para cambiar de jugada, en algo que se puede contar en la mesa. */
+function thresholdText(t: Threshold): string {
+  const than = `${t.at < t.now ? "menos" : "más"} de ${outOf(t.at)} veces`;
+  return t.key === "fold" ? `se retira ${than} (en la solución, ${Math.round(100 * t.now)})`
+    : `gano a ${t.at < t.now ? "menos" : "más"} de ${outOf(t.at)} de las manos con las que apuesta (calculo ${Math.round(100 * t.now)})`;
 }
-/** Un giro a uno o dos puntos no informa: ya se dice que la decisión está igualada. */
-const visible = (f: Flip) => Math.abs(f.at - f.now) >= 0.025;
 
-const NEED: Record<TrendKey, [string, string]> = {
-  fold: ["retirarse ante una apuesta", "seguir ante una apuesta"], raise: ["subir", "no subir cuando podía"],
-  bluff: ["apostar sin nada", "rendirse sin nada"], value: ["apostar una mano buena", "esconder una mano buena"],
+/** Por qué una jugada va sin cifra. */
+export const DOUBTS: Record<Doubt | "line", string> = {
+  rare: "el equilibrio casi nunca pasa por aquí, así que no fija un número",
+  unsettled: "el número todavía se movía al terminar el cálculo",
+  fragile: "lo he resuelto dos veces y sale distinto: hay varias formas igual de buenas de jugar esto",
+  narrow: "con tan pocas manos en un rango hay muchas soluciones igual de buenas y cada una da su número",
+  huge: "vale varios botes y cuánto acabo cobrando depende de detalles que no controlo",
+  line: "esta línea casi no existe en el equilibrio",
 };
 
 export function explain(a: Analysis, ctx: VoiceContext): Explanation {
-  const { hero, board, beliefs, unit, purse, previous } = ctx;
-  const say = picker([...hero, ...board].reduce((s, c) => s * 53 + c + 1, a.lines.length * 7 + a.plan.pick));
-  const { plan, lines, pot, toCall } = a;
-  const pick = lines[plan.pick];
-  const other = lines[plan.runnerUp];
-  const prize = a.unit === "prize" && !!purse;
-  const money = (x: number) => {
-    const share = prize ? (100 * x) / purse! : 0;
-    return prize ? `${two.format(Math.abs(share) < 0.005 ? 0 : share)} % de los premios` : `${num(x)} ${unit}`;
-  };
-  const ev = (x: number) => `${x > (prize ? 0.00005 * purse! : 0.05) ? "+" : ""}${money(x)}`;
-  const name = (l: LineReport) => moveName(l.move, toCall, unit);
-  const size = (l: LineReport) => (l.move.kind === "bet" && !l.move.allIn ? `, ${fractionName(l.move.to / pot)}` : "");
+  const { hero, board, beliefs, unit, previous } = ctx;
+  const { verdict, options, pot, toCall } = a;
+  const say = picker([...hero, ...board].reduce((s, c) => s * 53 + c + 1, options.length * 7 + (verdict.pick ?? 11)));
+  const pick = verdict.pick === null ? null : options[verdict.pick];
+  const money = (x: number) => `${num(x)} ${unit}`;
+  const ev = (x: number) => `${x > 0.05 ? "+" : ""}${money(x)}`;
+  const name = (o: Option) => moveName(o.move, toCall, unit);
+  const size = (o: Option) => (o.move.kind === "bet" && !o.move.allIn ? `, ${fractionName(o.move.to / pot)}` : "");
   const river = a.street === 5;
   const his = a.readings.filter((r) => !r.mine);
   const last = his[his.length - 1];
@@ -222,23 +220,22 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
   // Si la carta nueva cambia lo que pensaba en la calle anterior, eso va primero.
   const changed = previous && previous.street < a.street ? continuity(previous, a) : null;
   if (changed) out.push(changed);
-
   out.push([`${cap(handName(a.hand, hero, board, say("tengo", "llevo")))}.`, standing(a, say), boardText(a, hero, say)].filter(Boolean).join(" "));
 
   // Cómo ha llegado él hasta aquí: solo las acciones que de verdad estrechan su rango.
   const told = his.map((r) => ({ r, text: readingText(r, unit), weight: Math.abs(r.after.air - r.before.air) + Math.abs(r.after.strong - r.before.strong) }))
     .filter((x) => x.text && x.weight > 0.04).sort((x, y) => y.weight - x.weight).slice(0, 2).sort((x, y) => his.indexOf(x.r) - his.indexOf(y.r));
   out.push(`${told.length ? told.map((x) => x.text).join(" ") : last ? "Lo que ha hecho hasta ahora no descarta gran cosa." : "Todavía no ha hecho nada que lo delate."} Le quedan ${mixText(a.mix.his)}.`);
-  if (plan.rare && last) out.push(`Eso sí, esta línea casi no existe en mi referencia: ${pct(Math.min(...his.map((r) => r.share)))} de las veces. ${say("Cuando alguien hace algo así, mi lectura vale poco y prefiero lo simple.", "O es un error suyo o sabe algo que yo no, así que no me pongo fino.")}`);
+
+  if (verdict.why === "line") out.push(`${say("Aquí me callo la cifra.", "No voy a inventarme un número.")} Esta línea casi no existe en el equilibrio: llega ${a.reached < 0.005 ? "menos de 1 de cada 200" : `${num(100 * a.reached)} de cada 100`} veces. ${say("O se ha equivocado o sabe algo que yo no, y cualquier rango que le ponga sería a ojo.", "Quien juega así no sigue el guion con el que yo cuento, así que su rango es una suposición.")}`);
 
   if (toCall > 0 && a.needed !== null) {
-    const bluffs = a.bluffs === null ? "" : ` De lo que apuesta aquí, ${outOf(a.bluffs)} no son por valor.`;
     const price = `Pongo ${num(toCall)} para un bote que se queda en ${num(pot + toCall)}: me basta con ganar ${outOf(a.neededChips ?? a.needed)}`;
     const mine = `${Math.round(100 * a.equity)}${river ? "" : " si se viera hasta el final"}`;
     // Pagar antes del river deja mano por jugar, y quién hable primero cambia lo que vale.
     const later = river || a.behind <= toCall ? "" : a.seat === 0 ? " Y si pago, en la próxima carta vuelvo a hablar primero." : " Si pago, en la próxima carta hablo después de él, que ayuda.";
-    if (prize && a.neededChips !== null && a.needed - a.neededChips > 0.015) out.push(`${price} si solo contasen las fichas. Con los premios en juego necesito ${Math.round(100 * a.needed)}, porque perderlas me cuesta más de lo que me da ganarlas. Calculo ${mine}.${bluffs}${later}`);
-    else out.push(`${price}, y calculo ${mine}.${bluffs}${later}`);
+    if (a.neededChips !== null && a.needed - a.neededChips > 0.015) out.push(`${price} si solo contasen las fichas. Con los premios en juego necesito ${Math.round(100 * a.needed)}, porque perderlas me cuesta más de lo que me da ganarlas. Calculo ${mine}.${later}`);
+    else out.push(`${price}, y calculo ${mine}.${later}`);
   } else out.push([
     a.seat === 0 ? say("Hablo primero: si paso, decide él.", "Me toca hablar primero, sin saber qué quiere hacer.")
       : river ? say("Hablo el último: si paso, se enseñan las cartas.", "Cierro yo la mano: pasar es verlas ya.")
@@ -247,61 +244,72 @@ export function explain(a: Analysis, ctx: VoiceContext): Explanation {
       : a.behind / pot > 6 ? `Quedan ${num(a.behind / pot)} botes detrás: ${say("hay mucho por ganar si ligo y mucho por perder si me enamoro de una pareja", "sitio de sobra para que esto se ponga caro")}.` : "",
   ].filter(Boolean).join(" "));
 
-  const edge = nutText(a, pick);
-  const block = blockerText(a, hero, money);
+  const edge = pick ? nutText(a, pick) : "";
+  const block = blockerText(a, hero);
   if (edge || block) out.push([edge, block].filter(Boolean).join(" "));
 
   const known = relevant(a).map((k) => trendText(beliefs, k)).filter((x): x is string => x !== null);
   const shown = shownBets(beliefs);
-  out.push(known.length
-    ? `${known[0]}${toCall > 0 && shown.bluff + shown.value > 0 ? ` De las apuestas que ha enseñado, ${shown.bluff} de ${shown.bluff + shown.value} eran farol.` : ""}`
-    : beliefs.seen.length ? say("Lo que le he visto no dice nada de este momento, así que juego como contra un desconocido.", "Tengo alguna acción suya vista, pero ninguna que me ayude aquí.")
-    : say("No lo conozco de nada: parto de un rival que juega bien y duda un poco.", "Primera vez que lo veo. Le supongo un juego correcto hasta que me enseñe otra cosa."));
+  if (known.length) out.push(`${known[0]}${toCall > 0 && shown.bluff + shown.value > 0 ? ` De las apuestas que ha enseñado, ${shown.bluff} de ${shown.bluff + shown.value} eran farol.` : ""}`);
+  else if (beliefs.seen.length) out.push(say("Lo que le he visto no dice nada de este momento, así que juego como contra un desconocido.", "Tengo alguna acción suya vista, pero ninguna que me ayude aquí."));
 
-  out.push(reason(a, { say, name, ev, money, size }));
+  const words = { say, name, ev, money, size };
+  if (pick) out.push(reason(a, pick, words));
+  else out.push(guess(a, words));
 
-  if (plan.switched) out.push(`Sin conocerlo haría otra cosa: ${name(lines[plan.base])}. Con lo que he visto, ${name(lines[plan.best])} gana más en ${outOf(plan.confidence)} versiones de este rival y mi listón es ${Math.round(100 * ASSUMPTIONS.switchAt)}. Cambio de plan.`);
-  else if (plan.best !== plan.pick) {
-    const gain = lines[plan.best].ev - pick.ev;
-    if (gain > ASSUMPTIONS.tie * pot * (prize ? purse! / 1000 : 1)) out.push(tempted(a, { say, name, ev, gain }));
-  }
-  const gap = Math.abs(plan.gap);
-  // Solo se dice que da igual si tampoco el equilibrio distingue entre las dos.
-  const even = a.unit === "prize" || Math.abs(pick.theory - other.theory) < ASSUMPTIONS.evenInTheory * pot;
-  if (even && plan.best === plan.pick && other !== pick && gap < Math.max(plan.gapError, prize ? 0 : 0.01 * pot)) out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${!prize && gap < 0.05 ? `menos de ${money(0.1)}` : money(gap)} de diferencia${gap < plan.gapError ? ", y mis cuentas pueden fallar por más" : ""}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
+  const base = options[verdict.base];
+  const moved = a.thresholds.find((t) => t.to === verdict.pick);
+  if (verdict.switched === "read" && moved) out.push(`Sin conocerlo haría otra cosa: ${name(base)}. Pero eso deja de ser lo mejor si ${thresholdText(moved)}, y con lo que le he visto le doy ${outOf(moved.sure!)} a que ya pasa de ahí. Mi listón es ${Math.round(100 * ASSUMPTIONS.switchAt)}: cambio de plan. La cifra me la guardo, porque su frecuencia exacta no la sé.`);
+  else if (verdict.switched === "prizes") out.push(`Mirando solo fichas pagaría. Con lo que se juega en premios, no me llega: necesito ${Math.round(100 * a.needed!)} de cada 100 y tengo ${Math.round(100 * a.equity)}.`);
+  else if (pick && verdict.why && verdict.why !== "line") out.push(`${say("La cifra me la guardo:", "No doy número:")} ${DOUBTS[verdict.why]}. ${say("La jugada sí la veo clara.", "Lo que sí sale siempre arriba es esta jugada.")}`);
 
-  const flips = a.flips.filter(visible);
-  const range = rangeText(a, name);
-  if (flips.length) out.push(`${say("Cambio de idea si", "La cosa cambia si")} ${conductText(flips[0])}. Entonces, ${name(lines[flips[0].to])}.`);
-  else if (range.length) out.push(range[0]);
+  const other = options[verdict.runnerUp];
+  if (pick && verdict.kind === "number" && verdict.even && other !== pick)
+    out.push(`${say("Sinceramente, entre eso y", "Tampoco pondría la mano en el fuego: entre eso y")} ${name(other)} hay ${verdict.gap! >= 0.05 ? money(verdict.gap!) : `menos de ${money(0.1)}`}, y mi margen de error es ${money(a.margin)}. ${say("Cualquiera de las dos vale.", "Si juegas la otra, no es un error.")}`);
+  const [flip] = a.thresholds.filter((t) => t.to !== verdict.pick && Math.abs(t.at - t.now) < 0.25);
+  if (pick && flip && !verdict.switched) out.push(`${say("Cambio de idea si", "La cosa cambia si")} ${thresholdText(flip)}. Entonces, ${name(options[flip.to])}.`);
 
-  const against = `${Math.round(a.combos)} combinaciones ponderadas: ${mixText(a.mix.his)}. Gano ${outOf(a.equity)} contra ese rango.`;
-  const answers = pick.responses.filter((r) => r.probability >= 0.005);
-  const formula = answers.length ? answers.map((r) => `${pct(r.probability)} ${ANSWER[r.kind]}${r.kind === "raise" || r.kind === "bet" ? ` ${num(r.to)}` : ""} × ${ev(r.ev)}`).join(" + ")
-    : river && !prize ? (pick.move.kind === "call" ? `${pct(a.equity)} × ${num(pot + toCall)} − ${num(toCall)}` : `${pct(a.equity)} × ${num(pot)}`)
-    : river ? "premio esperado al enseñar" : "media de las cartas por venir, jugando lo mejor en cada una";
-  const error = plan.gapError * (prize ? 100 / purse! : 1);
-  const call = lines.find((l) => l.move.kind === "call");
-  return {
-    headline: cap(name(pick)) + size(pick),
-    thoughts: out,
-    audit: {
-      why: pick === other ? `${cap(name(pick))} es la única opción.` : `${cap(name(pick))} da ${ev(pick.ev)}; ${name(other)}, ${ev(other.ev)}. Diferencia ${ev(plan.gap)}, con un error de cálculo de ${error < 0.05 ? "menos de 0,1" : `±${num(error)}`}.`,
-      against,
-      value: call && pick.move.kind === "fold" ? `Retirarme es el cero de la cuenta. ${cap(name(call))} da ${ev(call.ev)}${river && !prize ? ` = ${pct(a.equity)} × ${num(pot + toCall)} − ${num(toCall)}` : ""}, y queda entre ${ev(call.low)} y ${ev(call.high)} en 8 de cada 10 versiones del rival.`
-        : `${ev(pick.ev)} = ${formula}. Entre ${ev(pick.low)} y ${ev(pick.high)} en 8 de cada 10 versiones del rival.`,
-      invalidates: [
-        ...flips.map((f) => `Si ${conductText(f)}, mejor ${name(lines[f.to])}.`),
-        ...range,
-        ...(plan.rare ? ["Su última línea es muy rara en la referencia: si la juega por costumbre, el rango supuesto no vale."] : []),
-        ...(a.street === 3 ? [`En el flop solo se miran algunas de las cartas por venir: cada EV puede fallar en ${prize ? `${two.format((100 * a.error) / purse!)} puntos` : `${num(a.error)} ${unit}`}.`]
-          : a.stats.some((s) => s.sampled) ? ["El rango con el que sale del flop se calculó con una muestra de cartas."] : []),
-      ],
-    },
-  };
+  return { headline: pick ? `${verdict.kind === "number" ? cap(name(pick)) : `Me inclino por ${name(pick)}`}${size(pick)}` : "Sin cifra: juega lo simple", thoughts: out, audit: audit(a, pick, words) };
 }
 
 const ANSWER: Record<string, string> = { fold: "se retira", call: "paga", raise: "sube a", check: "pasa", bet: "apuesta" };
+
+function audit(a: Analysis, pick: Option | null, { name, ev, money }: Words): Audit {
+  const { options, verdict, pot, toCall } = a;
+  const other = options[verdict.runnerUp];
+  const line = (o: Option) => (o.move.kind === "fold" ? "retirarme es el cero de la cuenta" : o.ev === null ? `${name(o)} va sin cifra: ${DOUBTS[o.doubt ?? "rare"]}` : `${name(o)} da ${ev(o.ev)}`);
+  const call = options.find((o) => o.move.kind === "call");
+  const parts = pick?.move.kind === "fold" ? (call?.ev ? `Pagar da ${ev(call.ev)}: por eso me retiro.` : null)
+    : pick && pick.ev !== null && pick.responses.length
+    ? `${ev(pick.ev)} de media. Él ${list(pick.responses.filter((r) => r.probability >= 0.005).map((r) => `${ANSWER[r.kind]}${r.kind === "raise" || r.kind === "bet" ? ` ${num(r.to)}` : ""} ${outOf(r.probability)} veces`))}.`
+    : pick?.ev !== null && pick !== null && a.street === 5 && (pick.move.kind === "call" || pick.move.kind === "check")
+      ? `${ev(pick.ev)} ≈ ${pct(a.equity)} × ${num(pot + toCall)}${toCall ? ` − ${num(toCall)}` : ""}.`
+      : pick?.ev !== null && pick !== null ? `${ev(pick.ev)} de media, jugando lo mejor en cada carta por venir.` : null;
+  const last = a.stats[a.stats.length - 1];
+  return {
+    why: `${pick ? `${cap(line(pick))}${other === pick ? "" : `; ${line(other)}`}.` : `${cap(DOUBTS.line)}.`}`,
+    against: `${Math.round(a.combos)} combinaciones ponderadas: ${mixText(a.mix.his)}. Gano ${outOf(a.equity)} contra ese rango.`,
+    value: parts ? `${parts} Cada cifra puede fallar hasta ${money(a.margin)}, el 2 % del bote: es lo que se comprueba en cada versión contra soluciones exactas.` : `No hay cifra: ${DOUBTS[verdict.why ?? pick?.doubt ?? call?.doubt ?? "rare"]}.`,
+    invalidates: [
+      ...a.thresholds.map((t) => `Si ${thresholdText(t)}, mejor ${name(options[t.to])}.`),
+      ...(a.reached < 2 * ASSUMPTIONS.rare ? [`El equilibrio llega aquí ${outOf(a.reached)} veces: si él juega esta línea por costumbre, el rango supuesto no vale.`] : []),
+      ...(last && last.error > 0.012 ? [`El cálculo se quedó a ${two.format(100 * last.error)} % del bote del equilibrio.`] : []),
+      "Los rangos con los que empezó la mano: son un supuesto y todo lo demás sale de ellos.",
+    ],
+  };
+}
+
+/** Sin una solución que valga, lo que se puede decir con cartas, mesa y precio. No es un veredicto. */
+function guess(a: Analysis, { say, money }: Pick<Words, "say" | "money">): string {
+  if (a.toCall > 0 && a.needed !== null) {
+    const off = a.equity - a.needed;
+    return Math.abs(off) < 0.05 ? `A ojo está en el filo: contra lo que le supongo gano ${outOf(a.equity)} y necesito ${Math.round(100 * a.needed)}. ${say("Aquí manda lo que sepas de él, no yo.", "Si le has visto faroles, paga; si no, fuera.")}`
+      : off > 0 ? `A ojo me llega para pagar: necesito ${outOf(a.needed)} y contra lo que le supongo gano ${Math.round(100 * a.equity)}. No subiría sin saber qué representa.`
+      : `A ojo no me llega: necesito ${outOf(a.needed)} y contra lo que le supongo gano ${Math.round(100 * a.equity)}. Pagar ${money(a.toCall)} sería por curiosidad.`;
+  }
+  return a.equity >= 0.6 ? `A ojo voy por delante: gano ${outOf(a.equity)} contra lo que le supongo. ${say("Apostaría pequeño y vería qué dice.", "Una apuesta corta me dice más que cualquier cuenta.")}`
+    : `A ojo no tengo motivo para inflar el bote: gano ${outOf(a.equity)} contra lo que le supongo. ${say("Paso y miro.", "Mejor barato.")}`;
+}
 
 function standing(a: Analysis, say: Say): string {
   const { equity } = a;
@@ -328,7 +336,7 @@ function boardText(a: Analysis, hero: readonly [Card, Card], say: Say): string {
 }
 
 /** Quién manda en la mesa, si ayuda a explicar el tamaño. */
-function nutText(a: Analysis, pick: LineReport): string {
+function nutText(a: Analysis, pick: Option): string {
   if (pick.move.kind !== "bet" && pick.move.kind !== "raise") return "";
   const { mine, his } = a.nuts;
   if (Math.abs(mine - his) < 0.08) return "";
@@ -338,52 +346,37 @@ function nutText(a: Analysis, pick: LineReport): string {
 
 interface Words {
   say: Say;
-  name: (l: LineReport) => string;
+  name: (o: Option) => string;
   ev: (x: number) => string;
   money: (x: number) => string;
-  size: (l: LineReport) => string;
+  size: (o: Option) => string;
 }
 
-function tempted(a: Analysis, { say, name, ev, gain }: Pick<Words, "say" | "name" | "ev"> & { gain: number }): string {
-  const { plan, lines } = a;
-  const best = name(lines[plan.best]);
-  if (plan.rare) return `Las cuentas le dan ${ev(gain)} más a ${best}, pero salen de un rango que no me creo del todo. Me quedo con lo seguro.`;
-  if (plan.confidence >= ASSUMPTIONS.switchAt) return `Las cuentas le dan ${ev(gain)} más a ${best}, pero eso sale de suponerle fallos que todavía no le he visto. ${say("No me salgo del plan por eso.", "Hasta que me los enseñe, no cuento con ellos.")}`;
-  const { needs } = plan;
-  const wait = needs ? ` Para cambiar necesito verle ${NEED[needs.key][needs.more ? 0 : 1]} ${needs.times === 1 ? "otra vez" : `${needs.times} veces más`}.` : "";
-  return `Me tienta ${best}, que daría ${ev(gain)} más de media. Pero solo es mejor en ${outOf(plan.confidence)} versiones de este rival y pido ${Math.round(100 * ASSUMPTIONS.switchAt)}.${wait}`;
-}
-
-/** Qué pasa si salió con un rango más cerrado o más abierto que el supuesto. */
-function rangeText(a: Analysis, name: (l: LineReport) => string): string[] {
-  const margin = Math.max(ASSUMPTIONS.tie * a.pot, a.error);
-  return (["tight", "loose"] as const).flatMap((k) => {
-    const s = a.shifted[k];
-    if (s.best === a.plan.pick || (a.unit === "chips" && s.gain < margin)) return [];
-    return [`Si entró sobre todo con ${k === "tight" ? "lo mejor" : "lo peor"} del rango que le supongo, gano ${outOf(s.equity)} y es mejor ${name(a.lines[s.best])}.`];
-  });
-}
-
-function reason(a: Analysis, { say, name, ev, money, size }: Words): string {
-  const { lines, plan, pot } = a;
-  const pick = lines[plan.pick];
-  const other = lines[plan.runnerUp];
-  const bets = lines.filter((l) => l.move.kind === "bet" || l.move.kind === "raise");
-  const folds = (l: LineReport) => l.responses.find((r) => r.kind === "fold")?.probability ?? 0;
+function reason(a: Analysis, pick: Option, { say, name, ev, size }: Words): string {
+  const { options, verdict } = a;
+  const bets = options.filter((o) => o.move.kind === "bet" || o.move.kind === "raise");
+  const folds = (o: Option) => o.responses.reduce((s, r) => s + (r.kind === "fold" ? r.probability : 0), 0);
   /** Lo que gano cuando no se retira. */
-  const on = (l: LineReport) => {
-    const all = l.responses.filter((r) => r.kind !== "fold");
+  const on = (o: Option) => {
+    const all = o.responses.filter((r) => r.kind !== "fold");
     const p = all.reduce((s, r) => s + r.probability, 0);
     return p > 0 ? all.reduce((s, r) => s + r.probability * r.equity, 0) / p : 0;
   };
-  const best = bets.reduce<LineReport | null>((b, l) => (!b || l.ev > b.ev ? l : b), null);
+  const best = bets.reduce<Option | null>((b, o) => (o.responses.length && (!b || o.raw > b.raw) ? o : b), null);
+  const other = options[verdict.runnerUp];
+  /** «X da tanto; Y, cuanto», solo con las que tienen cifra. */
+  const compare = (x: Option, y: Option | null) => {
+    const shown = [x, y].filter((o): o is Option => !!o && o.ev !== null && o.move.kind !== "fold");
+    return shown.length ? ` ${cap(shown.map((o, i) => (i ? `${name(o)}, ${ev(o.ev!)}` : `${name(o)} da ${ev(o.ev!)}`)).join("; "))}.` : "";
+  };
   switch (pick.move.kind) {
     case "fold": {
-      const call = lines.find((l) => l.move.kind === "call");
-      return `${say("La tiro.", "Me voy.")} ${call ? `Pagar me cuesta ${money(Math.abs(call.ev))} de media` : "No hay nada mejor"}${a.equity > 0.25 ? `. Duele, porque gano ${outOf(a.equity)} veces, pero no llega` : ""}.`;
+      const call = options.find((o) => o.move.kind === "call");
+      return `${say("La tiro.", "Me voy.")} ${call && call.ev !== null && call.ev < 0 ? `Pagar me cuesta ${num(-call.ev)} de media` : "Pagar no se sostiene"}${a.equity > 0.25 ? `. Duele, porque gano ${outOf(a.equity)} veces, pero no llega` : ""}.`;
     }
     case "check": {
-      if (!best) return `Paso: ${ev(pick.ev)}.`;
+      const mute = bets.find((o) => o.doubt !== null);
+      if (!best) return `Paso.${compare(pick, null)}${mute ? ` De apostar no digo nada: ${DOUBTS[mute.doubt!]}.` : ""}`;
       const b = num(best.move.to);
       const why = a.equity >= 0.5
         ? on(best) < 0.5 ? `Si apuesto ${b}, los que siguen me ganan más de la mitad de las veces: espanto a los que quiero y me quedo con los que no.`
@@ -391,27 +384,27 @@ function reason(a: Analysis, { say, name, ev, money, size }: Words): string {
         : best.breakEven !== null && folds(best) < best.breakEven ? `Un farol de ${b} necesita que se vaya ${outOf(best.breakEven)} veces y calculo ${Math.round(100 * folds(best))}.`
           : `Farolear ${b} se pagaría solo, pero no gana más que ver esto gratis.`;
       const real = pick.realization !== null && a.street < 5 && pick.realization < 0.9 ? ` Pasando no cobro toda mi parte: solo el ${pct(pick.realization)}.` : "";
-      return `Paso. ${why}${real} ${cap(name(best))} da ${ev(best.ev)}; pasar, ${ev(pick.ev)}.`;
+      return `Paso. ${why}${real}${compare(pick, best)}`;
     }
     case "call": {
-      const up = best && best.ev < pick.ev ? ` Subir a ${num(best.move.to)} da ${ev(best.ev)}: ${on(best) < 0.5 ? "me siguen sobre todo las que me ganan" : "echo a muchas de las que gano"}.` : "";
       const later = pick.realization !== null && a.street < 5 && pick.realization < 0.85 ? ` Ojo, que luego no siempre llego al final: cobro el ${pct(pick.realization)} de mi parte.` : "";
-      return `${say("Pago.", "Le pago.")} ${ev(pick.ev)} de media.${later}${up}`;
+      const up = best && best.raw < pick.raw ? ` Subir no mejora: ${on(best) < 0.5 ? "me siguen sobre todo las que me ganan" : "echo a muchas de las que gano"}.` : "";
+      return `${say("Pago.", "Le pago.")}${pick.ev !== null ? ` ${ev(pick.ev)} de media.` : ""}${later}${up}`;
     }
     case "bet":
     case "raise": {
       const f = folds(pick);
-      const goal = pick.purpose === "value" ? `${say("Voy por valor.", "Quiero que me pague.")} Sigue ${outOf(1 - f)} veces y, cuando sigue, gano ${Math.round(100 * on(pick))}.`
+      const goal = !pick.responses.length ? ""
+        : pick.purpose === "value" ? `${say("Voy por valor.", "Quiero que me pague.")} Sigue ${outOf(1 - f)} veces y, cuando sigue, gano ${Math.round(100 * on(pick))}.`
         : pick.purpose === "semibluff" ? `Es un semifarol: se va ${outOf(f)} veces y, si me sigue, todavía gano ${Math.round(100 * on(pick))}.`
         : pick.purpose === "bluff" ? `Es un farol. Para pagarse solo necesita que se vaya ${outOf(pick.breakEven!)} veces, y calculo ${Math.round(100 * f)}.${pick.betterFolds > 0.05 ? ` Lo importante es que tira manos que me ganan: ${pct(pick.betterFolds)} de su rango.` : ""}`
         : `No es valor puro ni farol: gano sobre todo porque se va ${outOf(f)} veces.`;
       const at = bets.indexOf(pick);
-      const sizes = [bets[at + 1], bets[at - 1]].filter((l): l is LineReport => !!l && l !== other && pick.ev - l.ev > ASSUMPTIONS.tie * pot / 2)
-        .map((l) => l.move.to > pick.move.to
-          ? pick.purpose === "value" ? `Más grande no: con ${num(l.move.to)} solo sigue ${outOf(1 - folds(l))} y con mejores cartas.` : `Con ${num(l.move.to)} se iría ${outOf(folds(l))}, pero arriesgo de más para lo que gano.`
-          : pick.purpose === "value" ? `Con ${num(l.move.to)} dejo dinero en la mesa.` : `Con ${num(l.move.to)} no se van bastantes: ${outOf(folds(l))}.`);
-      const versus = other.move.kind === "fold" ? `Me deja ${ev(pick.ev)}.` : `Me deja ${ev(pick.ev)}; ${name(other)}, ${ev(other.ev)}.`;
-      return [`${cap(name(pick))}${size(pick)}.`, goal, ...sizes, versus].join(" ");
+      const sizes = [bets[at + 1], bets[at - 1]].filter((o): o is Option => !!o && o !== other && o.ev !== null && pick.ev !== null && pick.ev - o.ev > a.margin && o.responses.length > 0)
+        .map((o) => o.move.to > pick.move.to
+          ? pick.purpose === "value" ? `Más grande no: con ${num(o.move.to)} solo sigue ${outOf(1 - folds(o))} y con mejores cartas.` : `Con ${num(o.move.to)} se iría ${outOf(folds(o))}, pero arriesgo de más para lo que gano.`
+          : pick.purpose === "value" ? `Con ${num(o.move.to)} dejo dinero en la mesa.` : `Con ${num(o.move.to)} no se van bastantes: ${outOf(folds(o))}.`);
+      return [`${cap(name(pick))}${size(pick)}.`, goal, ...sizes].filter(Boolean).join(" ") + compare(pick, other);
     }
   }
 }
@@ -423,31 +416,30 @@ const MADE_PLURAL: Record<Made, string> = {
 };
 const VALUE: readonly Made[] = ["straightFlush", "quads", "fullHouse", "flush", "straight", "set", "trips", "twoPair", "overpair", "topPair"];
 
-function blockerText(a: Analysis, hero: readonly [Card, Card], money: (x: number) => string): string {
-  const { blockers, lines, toCall, plan } = a;
+function blockerText(a: Analysis, hero: readonly [Card, Card]): string {
+  const { blockers, options, toCall } = a;
   const top = blockers.removed.find((r) => VALUE.includes(r.made) && (r.before - r.after) / r.before > 0.2 && r.before - r.after >= 1.5);
   const cards = hero.map((c) => `${rankText(rankOf(c))} de ${SUITS[suitOf(c)]}`);
   const lost = top ? `Mis cartas (${list(cards)}) le quitan ${num(top.before - top.after)} de sus ${num(top.before)} combinaciones de ${MADE_PLURAL[top.made]}` : null;
-  const worth = blockers.worth !== null && Math.abs(blockers.worth) >= 0.01 * a.pot && a.unit === "chips" ? ` Eso ${blockers.worth > 0 ? "me suma" : "me resta"} ${money(Math.abs(blockers.worth))}.` : "";
-  if (toCall > 0) return lost ? `${lost}: es menos probable que tenga justo lo que me gana.${worth}` : "";
-  const line = blockers.line === null ? null : lines[blockers.line];
-  if (!line || Math.abs(blockers.fold) < 0.012) return lost ? `${lost}.${worth}` : "";
+  if (toCall > 0) return lost ? `${lost}: es menos probable que tenga justo lo que me gana.` : "";
+  const line = blockers.line === null ? null : options[blockers.line];
+  if (!line || Math.abs(blockers.fold) < 0.012) return lost ? `${lost}.` : "";
   const value = line.purpose === "value";
   const points = num(100 * Math.abs(blockers.fold));
   const effect = blockers.fold > 0
     ? value ? `le quito manos que me pagarían ${num(line.move.to)}: se va ${points} puntos más a menudo` : `le quito manos que pagarían ${num(line.move.to)}: se va ${points} puntos más a menudo, y eso es lo que quiere un farol`
     : value ? `le quito manos que tiraría ante ${num(line.move.to)}: me paga ${points} puntos más a menudo` : `tengo justo de las que se irían ante ${num(line.move.to)}: se retira ${points} puntos menos, malas cartas para farolear`;
-  return `${lost ? `${lost}. Además, ` : "Con mis cartas "}${effect}.${blockers.line === plan.pick ? worth : ""}`;
+  return `${lost ? `${lost}. Además, ` : "Con mis cartas "}${effect}.`;
 }
 
 /** Lo que ha cambiado desde la calle anterior: si el plan sigue en pie o hay que corregirlo. */
 function continuity(before: Analysis, now: Analysis): string | null {
-  const plan = before.lines[before.plan.pick];
+  const plan = before.verdict.pick === null ? null : before.options[before.verdict.pick];
   const street = STREET[before.street];
   const diff = now.equity - before.equity;
   const wasDraw = before.group === "draw";
   if (wasDraw && now.group === "strong") return `Llegó. En el ${street} iba a por el proyecto y ya lo tengo.`;
-  if (wasDraw && now.street === 5 && (now.group === "air" || now.group === "pair")) return `El proyecto del ${street} no llegó. ${plan.purpose === "semibluff" ? "La mitad del plan era ligar, así que toca pensarlo de nuevo." : "Me quedo con lo que hay."}`;
+  if (wasDraw && now.street === 5 && (now.group === "air" || now.group === "pair")) return `El proyecto del ${street} no llegó. ${plan?.purpose === "semibluff" ? "La mitad del plan era ligar, así que toca pensarlo de nuevo." : "Me quedo con lo que hay."}`;
   if (diff < -0.15) return `Esto me sienta mal: en el ${street} ganaba ${outOf(before.equity)} veces y ahora ${Math.round(100 * now.equity)}. Lo que pensaba entonces ya no sirve igual.`;
   if (diff > 0.15) return `Me gusta cómo ha ido: gano ${outOf(now.equity)} veces cuando en el ${street} eran ${Math.round(100 * before.equity)}.`;
   return null;

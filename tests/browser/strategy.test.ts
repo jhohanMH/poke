@@ -26,7 +26,7 @@ it("contra un rival: decide primero el usuario y después se explica la jugada",
   expect(await page.getByTestId("reasoning").count()).toBe(0);
   await options.nth(1).click();
   await page.getByTestId("reasoning").waitFor({ timeout: 60_000 });
-  expect(await page.getByTestId("verdict").textContent()).toMatch(/^(Bien jugado|Tu jugada cuesta \d)/);
+  expect(await page.getByTestId("verdict").textContent()).toMatch(/^(Bien jugado|Tu jugada cuesta \d|Sin cifra fiable)/);
   expect(await page.getByTestId("line").count()).toBeGreaterThanOrEqual(2);
   await page.getByTestId("audit").getByText("Comprobar la decisión").click();
   for (const part of ["Contra qué rango", "La cuenta", "Qué la invalidaría", "del bote del equilibrio"]) expect(await page.getByTestId("audit").textContent()).toContain(part);

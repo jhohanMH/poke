@@ -1,42 +1,31 @@
-import { CLASS_OF_COMBO } from "@/gto/hand-index";
-import { VERSUS_RANDOM } from "@/gto/preflop-ranges";
+import type { Card } from "@/shared/cards";
+import type { Decision } from "@/solver/situation";
+import type { Thinker } from "@/solver/thinker";
+import { judge, TOLERANCE, type Doubt, type Estimate, type Judgement } from "@/solver/verdict";
+import { COMBO_A, COMBO_B, comboIndex } from "@/worker/equity";
 import { ASSUMPTIONS } from "./assumptions";
-import type { Move, MoveKind } from "./betting";
+import type { MoveKind } from "./betting";
 import { groupOf, readHand, type Group, type HandReading, type Made } from "./hand-reading";
-import { handEquity, Runouts, type Hands } from "./matchup";
-import { CHIPS, Evaluator, mass, type PlayNode, type Utility } from "./play-tree";
-import { act, logistic, logit, NEUTRAL, type NodePolicy, type Tilt } from "./policy";
-import { EFFORT, groupsFor, mixOf, rangeUnder, readLine, type ActionReading, type Decision, type Effort, type Memory, type Mix, type Progress, type Reading, type SolverStats } from "./read-line";
-import { prizeUtility, type SpotInput } from "./spot";
-import { meanTilt, stranger, versions, type TrendKey } from "./tendencies";
+import { handEquity, Runouts, toHands } from "./matchup";
+import { logit } from "./policy";
+import { mixOf, readLine, type ActionReading, type LineOptions, type Mix, type Reading, type StreetStats } from "./read-line";
+import { CHIPS, prizeUtility, type SpotInput, type Utility } from "./spot";
+import { beyond } from "./tendencies";
 import { readTexture, type Texture } from "./texture";
 
 export type Purpose = "value" | "semibluff" | "bluff" | "none";
 
+/** Lo que hace el rival tras una jugada mía, según la solución y sin las manos que usan mis cartas. */
 export interface Response {
   kind: MoveKind;
   to: number;
   probability: number;
-  /** Lo que gano de media cuando responde así, con retirarme ahora como cero. */
-  ev: number;
   /** Mi equity contra las manos que responden así. */
   equity: number;
 }
 
-export interface LineReport {
-  move: Move;
-  /** Fichas (o premio) que gano de media respecto a retirarme ahora. */
-  ev: number;
-  /** Intervalo del 80 % según cómo pueda ser el rival. */
-  low: number;
-  high: number;
-  /** Lo que gano si no tiene ninguna tendencia propia. */
-  reference: number;
-  /** Lo que ganaría si los dos siguiéramos el equilibrio, en fichas. */
-  theory: number;
-  /** Cuántas veces elige esto mi mano en el equilibrio calculado. */
-  frequency: number;
-  /** Lo que hace el rival justo después; vacío si con mi jugada termina la calle. */
+export interface Option extends Estimate {
+  /** Vacío si con mi jugada termina la calle o si la solución no fija cómo contesta. */
   responses: Response[];
   /** Solo en apuestas y subidas. */
   purpose: Purpose | null;
@@ -47,6 +36,38 @@ export interface LineReport {
   breakEven: number | null;
   /** En pasar y pagar: parte de mi equity que acabo cobrando. */
   realization: number | null;
+}
+
+/** Punto en el que cambiaría de jugada, dicho en algo que se puede observar en la mesa. */
+export interface Threshold {
+  /** Cuánto se retira ante mi apuesta, o qué parte de las suyas gana mi mano. */
+  key: "fold" | "bluff";
+  now: number;
+  at: number;
+  /** La jugada que pasa a ser mejor. */
+  to: number;
+  /** Probabilidad de que este rival ya haya pasado de ahí; null si no se le ha visto nada parecido. */
+  sure: number | null;
+}
+
+export interface Verdict {
+  /**
+   * `number`: hay cifra. `lean`: se sabe qué jugada prefiere la solución, pero la cifra no es fiable.
+   * `none`: la línea casi no existe en el equilibrio y no se sugiere nada.
+   */
+  kind: "number" | "lean" | "none";
+  pick: number | null;
+  /** La que elige la solución, sin mirar nada más. */
+  base: number;
+  runnerUp: number;
+  /** Fichas entre la elegida y la segunda, si las dos tienen cifra. */
+  gap: number | null;
+  /** Las dos tienen cifra y la diferencia no supera el margen de error medido. */
+  even: boolean;
+  /** Por qué no hay cifra. */
+  why: Doubt | "line" | null;
+  /** Lo visto del rival, o los premios, cambian la jugada de la solución. */
+  switched: "read" | "prizes" | null;
 }
 
 export interface Blocked {
@@ -62,47 +83,6 @@ export interface BlockerReport {
   line: number | null;
   /** Manos suyas que mis cartas hacen menos probables, por orden de recorte. */
   removed: Blocked[];
-  /** Fichas que valen mis bloqueadores en la jugada elegida. Solo en el river. */
-  worth: number | null;
-}
-
-export interface Plan {
-  /** Posición en `lines` de lo que haría. */
-  pick: number;
-  /** Lo que haría sin saber nada del rival: la mejor del equilibrio. */
-  base: number;
-  /** Lo que más gana de media con lo que se sabe; igual a `base` si la ventaja es insignificante. */
-  best: number;
-  /** Probabilidad de que `best` supere a `base` con lo visto, y la que tendría sin conocerlo. */
-  confidence: number;
-  prior: number;
-  switched: boolean;
-  /** Su última acción es tan rara en la referencia que mi lectura de su rango vale poco. */
-  rare: boolean;
-  /** Segunda opción y lo que se pierde al elegirla. */
-  runnerUp: number;
-  gap: number;
-  /** Error de cálculo de esa diferencia. */
-  gapError: number;
-  /** Lo que tendría que ver, y cuántas veces, para pasar de `pick` a `best`. */
-  needs: { key: TrendKey; more: boolean; times: number } | null;
-}
-
-/** La misma decisión si el rango con el que empezó no era el supuesto. */
-export interface RangeShift {
-  equity: number;
-  /** Lo que más ganaría entonces, y cuánto más que lo elegido. */
-  best: number;
-  gain: number;
-}
-
-/** Punto en el que cambiaría de opinión al mover una sola tendencia. */
-export interface Flip {
-  key: TrendKey;
-  /** Frecuencia de esa conducta aquí, y a partir de cuál cambia la jugada. */
-  now: number;
-  at: number;
-  to: number;
 }
 
 export interface Analysis {
@@ -117,7 +97,7 @@ export interface Analysis {
   behind: number;
   /** Mi equity contra su rango de ahora. */
   equity: number;
-  /** Lo que haría falta para pagar sin apuestas posteriores; con premios incluye la presión del ICM. */
+  /** La que haría falta para pagar sin apuestas posteriores; con premios incluye la presión del ICM. */
   needed: number | null;
   /** La misma cuenta solo en fichas. */
   neededChips: number | null;
@@ -126,476 +106,250 @@ export interface Analysis {
   nuts: { mine: number; his: number };
   readings: ActionReading[];
   mix: { mine: Mix; his: Mix };
-  /** Parte de su apuesta que va de farol, si me ha apostado. */
-  bluffs: number | null;
   /** Combinaciones que le quedan, contando cada una por su peso. */
   combos: number;
-  lines: LineReport[];
-  plan: Plan;
+  options: Option[];
+  verdict: Verdict;
+  /** Con qué frecuencia llega el equilibrio hasta aquí: lo más raro de la línea. */
+  reached: number;
   blockers: BlockerReport;
-  flips: Flip[];
-  /** Si empezó con las mejores manos de su rango, y si empezó con las peores. */
-  shifted: { tight: RangeShift; loose: RangeShift };
-  stats: SolverStats[];
-  /** Error de cálculo: distancia al equilibrio y, en el flop, lo que cambia con otra muestra de cartas. */
-  error: number;
-  unit: "chips" | "prize";
+  thresholds: Threshold[];
+  stats: StreetStats[];
+  /** Fichas que puede fallar cualquier cifra que se enseña. */
+  margin: number;
   /** Peso final de cada combinación, para dibujar los rangos. */
   ranges: { mine: Float32Array; his: Float32Array };
 }
 
-const isAggressive = (m: Move) => m.kind === "bet" || m.kind === "raise";
-const reply = (n: PlayNode) => (n.type === "his" ? n : null);
+/** Fichas que cuesta de media jugar `chosen` en vez de lo mejor; null si alguna de las dos va sin cifra. */
+export function costOf({ verdict, options }: Analysis, chosen: number): number | null {
+  const [best, mine] = [options[verdict.base]?.ev, options[chosen]?.ev];
+  return verdict.kind !== "number" || best === null || best === undefined || mine === null || mine === undefined ? null : Math.max(0, best - mine);
+}
 
-export function analyseSpot(
-  input: SpotInput, effort: Effort = EFFORT, { progress, memory }: { progress?: Progress; memory?: Memory } = {},
-): { analysis: Analysis; reading: Reading } {
+const aggressive = (kind: MoveKind) => kind === "bet" || kind === "raise";
+const has = (cards: readonly Card[], id: number) => cards.includes(COMBO_A[id]) || cards.includes(COMBO_B[id]);
+
+export async function analyseSpot(input: SpotInput, thinker: Thinker, options: LineOptions = {}): Promise<{ analysis: Analysis; reading: Reading }> {
+  const reading = await readLine(input, thinker, options);
+  return { analysis: study(input, reading), reading };
+}
+
+/** Todo lo que se dice de una decisión, a partir de una solución ya calculada. */
+export function study(input: SpotInput, reading: Reading): Analysis {
   const { hero, seat, beliefs } = input;
   const villain = (1 - seat) as 0 | 1;
-  const mean = meanTilt(beliefs);
-  const reading = readLine(input, effort, mean, { progress, memory });
-  const { stages } = reading;
-  const [stage] = stages;
-  const { board, node, hands } = stage;
-  const his = hands[villain];
-  const { moves } = node;
+  const { board, solution, node, weights } = reading;
+  const decision = node === null ? undefined : solution.decisions.get(node);
+  if (node === null || decision?.player !== seat) throw new RangeError("Al final de la línea no me toca decidir");
   const street = board.length;
-  const invested = node.invested[seat];
-  const toCall = Math.max(0, node.invested[villain] - invested);
-  const pot = stage.pot + node.invested[0] + node.invested[1];
+  const id = comboIndex(hero[0], hero[1]);
+  const judged = judge(solution, node, id);
+  const { pot } = judged;
+  const paid = decision.moves[0].to;
+  const call = decision.moves.find((m) => m.kind === "call");
+  const toCall = call ? call.to - paid : 0;
+
+  // Su rango de ahora, sin las manos que usan mis cartas, y lo que gano contra cada una.
+  const his = toHands(Float64Array.from(weights[villain], (w, i) => (has(hero, i) ? 0 : w)), board);
+  const against = new Float64Array(1326);
+  handEquity(board, hero, his).forEach((e, i) => (against[his.id[i]] = e));
+  const combosNow = his.w.reduce((s, w) => s + w, 0);
+  const equity = his.w.reduce((s, w, i) => s + w * against[his.id[i]], 0) / combosNow;
+
+  const rareLine = reading.rarest < ASSUMPTIONS.rare;
+  const all = judged.options.map((o, m): Option => {
+    const estimate: Estimate = rareLine && o.ev !== null && o.move.kind !== "fold" ? { ...o, ev: null, doubt: "rare" } : o;
+    // Donde la solución no fija cuánto vale una jugada tampoco fija cómo contesta él: no se cuenta ni lo uno ni lo otro.
+    const firm = estimate.ev !== null || estimate.doubt === "huge";
+    const reply = firm ? solution.decisions.get(decision.next[m]) : undefined;
+    const answer = reply?.player === villain ? answers(reply, hero, against) : null;
+    const risk = o.move.to - paid;
+    const bets = aggressive(o.move.kind);
+    const share = o.move.kind === "check" ? equity * pot : o.move.kind === "call" ? equity * (pot + toCall) : 0;
+    const continues = answer ? answer.equityWhenContinues : 0;
+    return {
+      ...estimate,
+      responses: answer?.responses ?? [],
+      purpose: !bets || !answer ? null : continues >= 0.5 ? "value" : street < 5 && continues >= 0.2 && equity < 0.6 ? "semibluff" : answer.betterFolds >= 0.03 ? "bluff" : "none",
+      betterFolds: answer?.betterFolds ?? 0, worseContinues: answer?.worseContinues ?? 0,
+      breakEven: bets ? risk / (risk + pot) : null,
+      realization: share > 0 && estimate.ev !== null ? (o.move.kind === "call" ? estimate.ev + toCall : estimate.ev) / share : null,
+    };
+  });
 
   const utility: Utility = input.tournament
-    ? prizeUtility({ ...input.tournament, stacks: input.tournament.stacks.map((s, i) => (i < 2 ? s - stage.sunk : s)) }, stage.pot)
+    ? prizeUtility({ ...input.tournament, stacks: input.tournament.stacks.map((s, i) => (i < 2 ? s - reading.sunk : s)) }, reading.pot)
     : CHIPS;
-  const zero = utility(-invested);
-  const equity = handEquity(board, hero, his);
-  const eva = new Evaluator(his, stage.pot, NEUTRAL, utility);
-  const probs = Array.from({ length: 8 }, () => new Float64Array(his.n));
-  const part = new Float64Array(his.n);
-  progress?.({ label: "comparar", street, done: 0 });
-  const trees = stages.map((s) => (s.model.tree(s.node, board, seat, hero, s.reach) as Extract<PlayNode, { type: "mine" }>).next);
+  const price = (u: Utility) => (u(-paid) - u(-paid - toCall)) / (u(reading.pot + paid + toCall) - u(-paid - toCall));
+  const needed = toCall > 0 ? price(utility) : null;
 
-  /** Rama a rama, lo que pasa tras mi jugada `m` contra una versión del rival con el rango `from`. */
-  const branches = (v: number, m: number, tilt: Tilt, from: Float64Array): Response[] => {
-    eva.tilt = tilt;
-    const next = trees[v][m];
-    const r = reply(next);
-    if (!r) return [{ kind: moves[m].kind, to: moves[m].to, probability: 1, ev: eva.mean(next, from) - zero, equity: 0 }];
-    act(r.policy, tilt, probs);
-    const total = mass(from);
-    return r.next.map((n, k) => {
-      let got = 0;
-      let eq = 0;
-      for (let i = 0; i < his.n; i++) {
-        const x = (part[i] = from[i] * probs[k][i]);
-        got += x;
-        eq += x * equity[i];
-      }
-      const { kind, to } = r.policy.moves[k];
-      return { kind, to, probability: got / total, ev: got > 0 ? eva.value(n, part) / got - zero : 0, equity: got > 0 ? eq / got : 0 };
-    });
-  };
-  const total = (list: readonly Response[]) => list.reduce((s, b) => s + b.probability * b.ev, 0);
-  const under = (tilt: Tilt) => stages.map((s) => rangeUnder(tilt, s, reading, villain, hero));
-  /** EV de cada jugada contra una versión del rival, promediando las muestras de cartas. */
-  const evaluate = (tilt: Tilt) => {
-    const ranges = under(tilt);
-    return moves.map((_, m) => stages.reduce((s, _x, v) => s + total(branches(v, m, tilt, ranges[v].reach)), 0) / stages.length);
-  };
+  const thresholds = limits(all, judged, { equity, needed, toCall, street, beliefs, reading, villain, hero, against });
+  const verdict = decide(all, judged, { reading, thresholds, enough: beliefs.seen.length >= ASSUMPTIONS.minEvidence, prizes: !!input.tournament && needed !== null && street === 5 && equity < needed });
 
-  // Cada versión compatible con el historial pesa según lo bien que explica también esta mano.
-  const tilts = versions(beliefs, effort.versions[street as 3 | 4 | 5]);
-  const { table, weights } = blank(moves.length, tilts.length);
-  const detail = moves.map((): Response[] => []);
-  const samples = moves.map(() => new Float64Array(stages.length));
-  // Su rango es la mezcla de todas las versiones, cada una con el peso de lo que explica. Así la
-  // equity, el rango que se enseña y el EV salen de las mismas manos.
-  const from = new Float64Array(his.n);
-  tilts.forEach((tilt, t) => {
-    const ranges = under(tilt);
-    for (const { reach } of ranges) for (let i = 0; i < his.n; i++) from[i] += reach[i];
-    weights[t] = ranges.reduce((s, r) => s + r.likelihood, 0) / stages.length;
-    for (let v = 0; v < stages.length; v++)
-      moves.forEach((_, m) => {
-        const list = branches(v, m, tilt, ranges[v].reach);
-        const ev = total(list);
-        table[m][t] += ev / stages.length;
-        samples[m][v] += ev * weights[t];
-        list.forEach((b, k) => {
-          const d = (detail[m][k] ??= { ...b, probability: 0, ev: 0, equity: 0 });
-          const w = (b.probability * weights[t]) / stages.length;
-          d.probability += w;
-          d.ev += w * b.ev;
-          d.equity += w * b.equity;
-        });
-      });
-    progress?.({ label: "comparar", street, done: (t + 1) / tilts.length });
-  });
-  const evidence = weights.reduce((s, w) => s + w, 0);
-  const reference = evaluate(NEUTRAL);
-  // Lo mismo contra alguien de quien no se sabe nada, para separar lo aprendido de lo supuesto.
-  let blind = { table, weights };
-  if (beliefs.seen.length) {
-    const others = versions(stranger(), Math.ceil(tilts.length / 2));
-    blind = blank(moves.length, others.length);
-    others.forEach((tilt, t) => {
-      const ranges = under(tilt);
-      blind.weights[t] = ranges.reduce((s, r) => s + r.likelihood, 0) / stages.length;
-      moves.forEach((_, m) => {
-        for (let v = 0; v < stages.length; v++) blind.table[m][t] += total(branches(v, m, tilt, ranges[v].reach)) / stages.length;
-      });
-    });
-  }
-
-  /** El rival medio después de ver también esta mano, para mover una tendencia cada vez. */
-  const center = Object.fromEntries((["fold", "raise", "bluff", "value"] as const).map((key) => [key, tilts.reduce((s, x, t) => s + weights[t] * x[key], 0) / evidence])) as unknown as Tilt;
-  const weight = mass(from);
-  const raw = from.reduce((s, x, i) => s + x * equity[i], 0) / weight;
-
-  const at = Array.from({ length: hands[seat].n }, (_, i) => i).find((i) => hero.includes(hands[seat].a[i]) && hero.includes(hands[seat].b[i]))!;
-  const frequency = moves.map(() => 0);
-  const theory = moves.map(() => 0);
-  for (const s of stages) {
-    s.model.theory(s.node, at).forEach((x, m) => (theory[m] += (x + invested) / stages.length));
-    const out = moves.map(() => new Float64Array(hands[seat].n));
-    s.solver.average(s.node, s.reach[seat], out);
-    out.forEach((p, m) => (frequency[m] += p[at] / stages.length));
-  }
-
-  /** Quién se retira y quién sigue ante mi jugada. */
-  const split = (m: number, tilt: Tilt, w: Float64Array) => {
-    const out = { fold: 0, betterFolds: 0, worseContinues: 0, continues: 0, equity: 0 };
-    const r = reply(trees[0][m]);
-    if (!r) return out;
-    act(r.policy, tilt, probs);
-    const k = r.policy.moves.findIndex((x) => x.kind === "fold");
-    const all = mass(w);
-    for (let i = 0; i < his.n; i++) {
-      const x = w[i] / all;
-      const f = k < 0 ? 0 : x * probs[k][i];
-      out.fold += f;
-      out.continues += x - f;
-      out.equity += (x - f) * equity[i];
-      if (equity[i] < 0.5) out.betterFolds += f;
-      if (equity[i] > 0.5) out.worseContinues += x - f;
-    }
-    if (out.continues > 0) out.equity /= out.continues;
-    return out;
-  };
-
-  const lines = moves.map((move, m): LineReport => {
-    const order = Array.from(tilts, (_, t) => t).sort((x, y) => table[m][x] - table[m][y]);
-    const quantile = (q: number) => {
-      let sum = 0;
-      for (const t of order) if ((sum += weights[t]) >= q * evidence) return table[m][t];
-      return table[m][order[order.length - 1]];
-    };
-    const ev = table[m].reduce((s, x, t) => s + x * weights[t], 0) / evidence;
-    const s = split(m, center, from);
-    const risk = move.to - invested;
-    const purpose: Purpose | null = !isAggressive(move) ? null
-      : s.equity >= 0.5 ? "value"
-      : street < 5 && s.equity >= 0.2 && raw < 0.6 ? "semibluff"
-      : s.betterFolds >= 0.03 ? "bluff" : "none";
-    const share = move.kind === "check" ? raw * pot : move.kind === "call" ? raw * (pot + toCall) : 0;
-    return {
-      move, ev, low: quantile(0.1), high: quantile(0.9), reference: reference[m], theory: theory[m], frequency: frequency[m],
-      responses: reply(trees[0][m])
-        ? detail[m].map((b) => ({ kind: b.kind, to: b.to, probability: b.probability / evidence, ev: b.probability > 0 ? b.ev / b.probability : 0, equity: b.probability > 0 ? b.equity / b.probability : 0 }))
-        : [],
-      purpose, betterFolds: s.betterFolds, worseContinues: s.worseContinues,
-      breakEven: isAggressive(move) ? risk / (risk + pot) : null,
-      realization: share > 0 && !input.tournament ? (move.kind === "call" ? ev + toCall : ev) / share : null,
-    };
-  });
-
-  /** Lo que vale una ficha alrededor de este punto, en la unidad en que se mide el EV. */
-  const scale = utility === CHIPS ? 1 : (utility(pot / 2) - utility(-pot / 2)) / pot;
-  const lastBet = [...reading.past, ...stage.decisions].at(-1);
-  const facing = toCall > 0 && lastBet ? lastBet : null;
-  const conduct = (key: TrendKey, tilt: Tilt, pick: number) => frequencyOf(key, tilt, { facing, trees: trees[0], pick, from, his, start: () => under(tilt)[0].reach });
-
-  const plan = decide(lines, table, weights, tilts, (key) => conduct(key, NEUTRAL, 0), {
-    // Tras una acción que casi nadie haría no se construyen planes finos.
-    rare: reading.readings.some((r) => !r.mine && r.share < ASSUMPTIONS.rare),
-    enough: beliefs.seen.length >= ASSUMPTIONS.minEvidence,
-    blind, pot, scale, chips: utility === CHIPS,
-  });
+  const hands = [toHands(weights[0], board), toHands(weights[1], board)] as const;
   const runouts = new Runouts(board, hands, street === 3 ? 6 : 1);
-  const both = [runouts.equity(0, stage.reach[1]), runouts.equity(1, stage.reach[0])];
-  const winners = (who: 0 | 1) => both[who].reduce((s, x, i) => s + (x >= 0.8 ? stage.reach[who][i] : 0), 0) / mass(stage.reach[who]);
-  const own = stage.reach[seat];
-  /** Error típico de una media sobre pocas muestras de cartas. */
-  const standardError = (s: Float64Array) => {
-    if (s.length < 2) return street === 3 ? ASSUMPTIONS.loneSample * pot * scale : 0;
-    const avg = s.reduce((a, x) => a + x, 0) / s.length;
-    return Math.sqrt(s.reduce((a, x) => a + (x - avg) ** 2, 0) / (s.length - 1) / s.length) / evidence;
-  };
-  const slack = (reading.stats[reading.stats.length - 1].exploitability ?? 0) * stage.pot * scale;
-  plan.gapError = standardError(samples[plan.pick].map((x, v) => x - samples[plan.runnerUp][v])) + slack;
+  const both = [runouts.equity(0, hands[1].w), runouts.equity(1, hands[0].w)];
+  const mass = (p: 0 | 1) => hands[p].w.reduce((s, w) => s + w, 0);
+  const winners = (p: 0 | 1) => both[p].reduce((s, x, i) => s + (x >= 0.8 ? hands[p].w[i] : 0), 0) / mass(p);
   const hand = readHand(hero, board);
-  const top = Math.max(...from);
-  const spread = (w: ArrayLike<number>, h: Hands) => {
-    const out = new Float32Array(1326);
-    h.id.forEach((c, i) => (out[c] = w[i]));
-    return out;
-  };
-  const price = (u: Utility) => (u(-invested) - u(-invested - toCall)) / (u(stage.pot + invested + toCall) - u(-invested - toCall));
-
-  const analysis: Analysis = {
-    street, seat, hand, group: groupOf(hand), texture: readTexture(board), pot, toCall, behind: stage.stack - invested,
-    equity: raw, needed: toCall > 0 ? price(utility) : null, neededChips: toCall > 0 ? price(CHIPS) : null,
-    rangeEquity: own.reduce((s, x, i) => s + x * both[seat][i], 0) / mass(own),
+  return {
+    street, seat, hand, group: groupOf(hand), texture: readTexture(board), pot, toCall, behind: reading.stack - paid,
+    equity, needed, neededChips: toCall > 0 ? price(CHIPS) : null,
+    rangeEquity: both[seat].reduce((s, x, i) => s + x * hands[seat].w[i], 0) / mass(seat),
     nuts: { mine: winners(seat), his: winners(villain) },
-    readings: reading.readings,
-    mix: { mine: mixOf(groupsFor(hands[seat], board), own), his: mixOf(groupsFor(his, board), from) },
-    bluffs: facing && facing.policy.moves[facing.move].kind === "bet" ? weakShare(facing) : null,
-    combos: weight / top, lines, plan,
-    blockers: blockers(),
-    flips: flips(),
-    shifted: { tight: shift(true), loose: shift(false) },
-    stats: reading.stats,
-    error: Math.max(...samples.map(standardError)) + slack,
-    unit: input.tournament ? "prize" : "chips",
-    ranges: { mine: spread(own, hands[seat]), his: spread(from, his) },
+    readings: reading.readings, mix: { mine: mixOf(weights[seat], board), his: mixOf(weights[villain], board, hero) },
+    combos: combosNow / his.w.reduce((m, w) => Math.max(m, w), 0),
+    options: all, verdict, reached: Math.min(reading.rarest, judged.rival, judged.mine),
+    blockers: blockers(all, verdict, decision, reading, hero, villain), thresholds, stats: reading.stats, margin: TOLERANCE * pot,
+    ranges: { mine: Float32Array.from(weights[seat]), his: Float32Array.from(weights[villain], (w, i) => (has(hero, i) ? 0 : w)) },
   };
-  return { analysis, reading };
-
-  /** Parte de su apuesta que va sin valor, con el rango final. */
-  function weakShare({ policy, hands: h }: Decision): number {
-    const strong = new Map(Array.from(h.id, (id, i) => [id, policy.strong[i]]));
-    return from.reduce((s, x, i) => s + (strong.get(his.id[i]) ? 0 : x), 0) / weight;
-  }
-
-  /** Compara el rango visto desde mis cartas con el que tendría si no las tuviera yo. */
-  function blockers(): BlockerReport {
-    const seen = rangeUnder(center, stage, reading, villain, hero).reach;
-    const free = rangeUnder(center, stage, reading, villain, []).reach;
-    const bets = lines.map((_, i) => i).filter((i) => isAggressive(lines[i].move)).sort((a, b) => lines[b].ev - lines[a].ev);
-    const line = isAggressive(lines[plan.pick].move) ? plan.pick : (bets[0] ?? null);
-    const heaviest = Math.max(...free);
-    const count = new Map<Made, { before: number; after: number }>();
-    for (let i = 0; i < his.n; i++) {
-      const { made } = readHand([his.a[i], his.b[i]], board);
-      const c = count.get(made) ?? { before: 0, after: 0 };
-      c.before += free[i] / heaviest;
-      c.after += seen[i] / heaviest;
-      count.set(made, c);
-    }
-    const removed = [...count].map(([made, c]) => ({ made, ...c }))
-      .filter((c) => c.before - c.after > 0.25)
-      .sort((x, y) => (y.before - y.after) / y.before - (x.before - x.after) / x.before);
-    let worth: number | null = null;
-    if (street === 5) {
-      eva.tilt = center;
-      worth = eva.mean(trees[0][plan.pick], seen) - eva.mean(trees[0][plan.pick], free);
-    }
-    return { fold: line === null ? 0 : split(line, center, seen).fold - split(line, center, free).fold, line, removed, worth };
-  }
-
-  /**
-   * Da cuatro veces más peso a una mitad de su rango de partida, por fuerza preflop, y vuelve a
-   * comparar mis jugadas. Su forma de jugar cada mano no cambia; solo con qué manos llega.
-   */
-  function shift(tight: boolean): RangeShift {
-    const { start } = reading;
-    const order = Array.from({ length: 1326 }, (_, i) => i).filter((i) => start[i] > 0)
-      .sort((x, y) => VERSUS_RANDOM[CLASS_OF_COMBO[y]] - VERSUS_RANDOM[CLASS_OF_COMBO[x]]);
-    const all = order.reduce((s, i) => s + start[i], 0);
-    const changed = Float64Array.from(start);
-    let seen = 0;
-    for (const i of order) {
-      if (seen < all / 2 !== tight) changed[i] /= 4;
-      seen += start[i];
-    }
-    const ranges = stages.map((s) => rangeUnder(center, s, { ...reading, start: changed }, villain, hero).reach);
-    const evs = moves.map((_, m) => stages.reduce((s, _x, v) => s + total(branches(v, m, center, ranges[v])), 0) / stages.length);
-    const best = evs.reduce((b, x, m) => (x > evs[b] ? m : b), plan.pick);
-    const [w] = ranges;
-    return { equity: w.reduce((s, x, i) => s + x * equity[i], 0) / mass(w), best, gain: evs[best] - evs[plan.pick] };
-  }
-
-  /** Para cada tendencia, hasta dónde tendría que moverse para que otra jugada fuese mejor. */
-  function flips(): Flip[] {
-    const out: Flip[] = [];
-    // Solo interesan los cambios: lo que ya valía más con la lectura actual no cuenta como giro.
-    const today = evaluate(center);
-    const settled = today.map((x, m) => m !== plan.pick && x > today[plan.pick]);
-    const strongest = (evs: readonly number[]) => evs.reduce((b, x, m) => (settled[m] || x <= evs[b] ? b : m), plan.pick);
-    const margin = 0.005 * pot * scale;
-    for (const key of ["fold", "raise", "bluff", "value"] as const) {
-      let found: Flip | null = null;
-      // Primero hacia el lado más cercano: se prueban pasos iguales en ambos sentidos.
-      const previous = { 1: center[key], [-1]: center[key] } as Record<1 | -1, number>;
-      for (let step = 1; step <= 4 && !found; step++)
-        for (const dir of [1, -1] as const) {
-          const x = center[key] + dir * step * 0.6;
-          const evs = evaluate({ ...center, [key]: x });
-          const better = strongest(evs);
-          if (better !== plan.pick && evs[better] - evs[plan.pick] > margin) {
-            let [a, b] = [previous[dir], x];
-            for (let i = 0; i < 4; i++) {
-              const c = (a + b) / 2;
-              const mid = evaluate({ ...center, [key]: c });
-              if (mid[better] > mid[plan.pick]) b = c;
-              else a = c;
-            }
-            const [now, at] = [conduct(key, center, plan.pick), conduct(key, { ...center, [key]: b }, plan.pick)];
-            // Las respuestas que se enseñan promedian versiones: el giro se cuenta desde ese mismo número.
-            const kind = key === "fold" || key === "raise" ? key : null;
-            const shown = kind && lines[plan.pick].responses.some((r) => r.kind === kind) ? lines[plan.pick].responses.reduce((s, r) => s + (r.kind === kind ? r.probability : 0), 0) : now;
-            if (now !== null && at !== null && shown !== null) found = { key, now: shown, at: Math.max(0, Math.min(1, at + shown - now)), to: better };
-            break;
-          }
-          previous[dir] = x;
-        }
-      if (found) out.push(found);
-    }
-    return out;
-  }
 }
 
-/** EV de cada jugada (fila) contra cada versión del rival (columna), y lo creíble que es cada versión. */
-interface Sweep {
-  table: Float64Array[];
-  weights: Float64Array;
-}
-const blank = (moves: number, count: number): Sweep => ({
-  table: Array.from({ length: moves }, () => new Float64Array(count)), weights: new Float64Array(count),
-});
-
-/** Parte de las versiones en las que `a` gana más que `b`, y ventaja media. */
-function compare({ table, weights }: Sweep, a: number, b: number, extra?: ArrayLike<number>) {
-  let [wins, edge, all] = [0, 0, 0];
-  for (let t = 0; t < weights.length; t++) {
-    const w = weights[t] * (extra ? extra[t] : 1);
-    const d = table[a][t] - table[b][t];
-    all += w;
-    edge += w * d;
-    if (d > 0) wins += w;
-  }
-  return all > 0 ? { wins: wins / all, edge: edge / all } : { wins: 0, edge: 0 };
-}
-
-/** Lo elegido, lo que elegiría sin información y qué haría falta para cambiar. */
-function decide(
-  lines: readonly LineReport[], table: Float64Array[], weights: Float64Array, tilts: readonly Tilt[],
-  typical: (key: TrendKey) => number | null, seen: { rare: boolean; enough: boolean; blind: Sweep; pot: number; scale: number; chips: boolean },
-): Plan {
-  const now: Sweep = { table, weights };
-  const unit = seen.pot * seen.scale;
-  const order = lines.map((_, i) => i).sort((a, b) => lines[b].ev - lines[a].ev);
-  let best = order[0];
-  const top = Math.max(...lines.map((l) => l.frequency));
-  const used = order.filter((i) => lines[i].frequency >= Math.min(ASSUMPTIONS.rare, top));
-  // Contra un desconocido manda el equilibrio: no hay motivo para suponerle un error concreto. Entre
-  // las jugadas que ahí valen lo mismo se elige la que más gana contra alguien que se equivoca algo.
-  // El equilibrio se resuelve en fichas, así que con premios se parte de lo que usa y de no arriesgar.
-  const peak = Math.max(...lines.map((l) => l.theory));
-  const even = seen.chips ? order.filter((i) => lines[i].theory >= peak - ASSUMPTIONS.evenInTheory * seen.pot)
-    : order.filter((i) => used.includes(i) || lines[i].move.kind === "fold" || lines[i].move.kind === "check");
-  const base = even.reduce((x, y) => (compare(seen.blind, y, x).edge > 0 ? y : x));
-  if (lines[best].ev - lines[base].ev < ASSUMPTIONS.tie * unit) best = base;
-  const { wins: confidence, edge } = best === base ? { wins: 1, edge: 0 } : compare(now, best, base);
-  // Lo observado tiene que ser lo que inclina la balanza: si daría igual sin haberlo visto, la
-  // diferencia es del modelo y no de este rival.
-  const before = best === base ? { wins: 1, edge: 0 } : compare(seen.blind, best, base);
-  const prior = before.wins;
-  const learned = edge - before.edge > ASSUMPTIONS.tie * unit;
-  const switched = best !== base && !seen.rare && seen.enough && confidence >= ASSUMPTIONS.switchAt && learned;
-  const pick = switched ? best : base;
-  const runnerUp = order.find((i) => i !== pick) ?? pick;
-
-  let needs: Plan["needs"] = null;
-  if (best !== pick && confidence < ASSUMPTIONS.switchAt) {
-    // La tendencia que más mueve la diferencia entre los dos planes.
-    const diff = Float64Array.from(tilts, (_, t) => table[best][t] - table[base][t]);
-    let strongest = 0;
-    for (const key of ["fold", "raise", "bluff", "value"] as const) {
-      const c = correlation(tilts.map((x) => x[key]), diff, weights);
-      const reference = typical(key);
-      if (Math.abs(c) <= Math.max(strongest, 0.15) || reference === null) continue;
-      strongest = Math.abs(c);
-      needs = null;
-      for (let times = 1; times <= 25 && !needs; times++) {
-        const w = tilts.map((x) => {
-          const p = logistic(logit(Math.min(0.95, Math.max(0.05, reference))) + x[key]);
-          return (c > 0 ? p : 1 - p) ** times;
-        });
-        if (compare(now, best, base, w).wins >= ASSUMPTIONS.switchAt) needs = { key, more: c > 0, times };
-      }
-    }
-  }
-  return { pick, base, best, confidence, prior, switched, rare: seen.rare, runnerUp, gap: lines[pick].ev - lines[runnerUp].ev, gapError: 0, needs };
+/** Cómo responde el rival en una decisión suya, contando solo las manos compatibles con las mías. */
+function answers(d: Decision, hero: readonly Card[], against: ArrayLike<number>) {
+  const sums = d.moves.map(() => ({ all: 0, won: 0 }));
+  let [total, betterFolds, worseContinues] = [0, 0, 0];
+  const fold = d.moves.findIndex((m) => m.kind === "fold");
+  d.id.forEach((c, i) => {
+    if (has(hero, c)) return;
+    const w = d.reach[i];
+    total += w;
+    d.moves.forEach((_, k) => {
+      const x = w * d.play[k][i];
+      sums[k].all += x;
+      sums[k].won += x * against[c];
+      if (k === fold && against[c] < 0.5) betterFolds += x;
+      if (k !== fold && against[c] > 0.5) worseContinues += x;
+    });
+  });
+  const on = sums.filter((_, k) => k !== fold);
+  const stay = on.reduce((s, x) => s + x.all, 0);
+  return {
+    responses: total > 0 ? d.moves.map((m, k): Response => ({ kind: m.kind, to: m.to, probability: sums[k].all / total, equity: sums[k].all > 0 ? sums[k].won / sums[k].all : 0 })) : [],
+    equityWhenContinues: stay > 0 ? on.reduce((s, x) => s + x.won, 0) / stay : 0,
+    betterFolds: total > 0 ? betterFolds / total : 0, worseContinues: total > 0 ? worseContinues / total : 0,
+  };
 }
 
-function correlation(x: ArrayLike<number>, y: ArrayLike<number>, w: ArrayLike<number>): number {
-  let [sw, sx, sy] = [0, 0, 0];
-  for (let i = 0; i < w.length; i++) {
-    sw += w[i];
-    sx += w[i] * x[i];
-    sy += w[i] * y[i];
-  }
-  let [cov, vx, vy] = [0, 0, 0];
-  for (let i = 0; i < w.length; i++) {
-    const [dx, dy] = [x[i] - sx / sw, y[i] - sy / sw];
-    cov += w[i] * dx * dy;
-    vx += w[i] * dx * dx;
-    vy += w[i] * dy * dy;
-  }
-  return vx > 0 && vy > 0 ? cov / Math.sqrt(vx * vy) : 0;
-}
+const foldsTo = (o: Option) => o.responses.reduce((s, r) => s + (r.kind === "fold" ? r.probability : 0), 0);
 
-interface Conduct {
-  /** Última acción del rival, si me ha apostado. */
-  facing: { policy: NodePolicy; reach: Float64Array; move: number } | null;
-  trees: readonly PlayNode[];
-  pick: number;
-  from: Float64Array;
-  his: Hands;
-  start: () => Float64Array;
+interface Context {
+  equity: number;
+  needed: number | null;
+  toCall: number;
+  street: number;
+  beliefs: SpotInput["beliefs"];
+  reading: Reading;
+  villain: 0 | 1;
+  hero: readonly Card[];
+  against: ArrayLike<number>;
 }
 
 /**
- * Una tendencia traducida a algo que se puede observar en esta mano: cuánto se retira ante mi
- * apuesta, qué parte de las suyas va de farol, cuánto sube. null si aquí no interviene.
+ * Hasta dónde aguanta la jugada. Si se retira más o menos de lo que dice la solución, el EV de apostar
+ * cambia en línea recta: se cobra el bote más veces, o menos. De ahí sale la frecuencia exacta en la que
+ * otra jugada pasa a ser mejor. Solo entre jugadas con cifra, y sin dar ningún EV para ese caso.
  */
-function frequencyOf(key: TrendKey, tilt: Tilt, { facing, trees, pick, from }: Conduct): number | null {
-  const rate = (policy: NodePolicy, reach: Float64Array, kind: MoveKind, only: 0 | 1 | null) => {
-    const probs = policy.moves.map(() => new Float64Array(policy.n));
-    act(policy, tilt, probs);
-    let all = 0;
-    let did = 0;
-    for (let i = 0; i < policy.n; i++) {
-      if (only !== null && policy.strong[i] !== only) continue;
-      all += reach[i];
-      policy.moves.forEach((m, k) => {
-        if (m.kind === kind) did += reach[i] * probs[k][i];
-      });
-    }
-    return all > 0 ? did / all : null;
+function limits(options: readonly Option[], { pick, pot }: Judgement, c: Context): Threshold[] {
+  const out: Threshold[] = [];
+  const best = options[pick];
+  /** Abandonos con los que apostar `o` vale lo mismo que `value`. */
+  const crossing = (o: Option, value: number) => {
+    const f = foldsTo(o);
+    const rest = (o.raw - f * pot) / Math.max(1e-6, 1 - f);
+    return { f, at: rest >= value ? -1 : (value - rest) / (pot - rest) };
   };
-  if (facing && (key === "bluff" || key === "value")) {
-    const { policy, reach, move } = facing;
-    if (policy.moves[move].kind !== "bet") return null;
-    if (key === "value") return rate(policy, reach, "bet", 1);
-    const probs = policy.moves.map(() => new Float64Array(policy.n));
-    act(policy, tilt, probs);
-    let all = 0;
-    let bluff = 0;
-    for (let i = 0; i < policy.n; i++) {
-      const x = reach[i] * probs[move][i];
-      all += x;
-      if (!policy.strong[i]) bluff += x;
+  const usable = (o: Option) => aggressive(o.move.kind) && o.ev !== null && o.responses.some((r) => r.kind === "fold");
+  const add = (now: number, at: number, to: number) => {
+    if (!(at > 0.01 && at < 0.99) || Math.abs(at - now) < 0.02) return;
+    out.push({ key: "fold", now, at, to, sure: beyond(c.beliefs, "fold", logit(at) - logit(clamp(now)), at > now) });
+  };
+  if (aggressive(best.move.kind)) {
+    if (usable(best)) {
+      const calm = options.map((o, i) => i).filter((i) => !aggressive(options[i].move.kind) && options[i].ev !== null).sort((a, b) => options[b].raw - options[a].raw)[0];
+      const { f, at } = crossing(best, options[calm]?.raw ?? Infinity);
+      if (calm !== undefined && at < f) add(f, at, calm);
     }
-    return all > 0 ? bluff / all : null;
+  } else if (best.ev !== null) {
+    const near = options.map((o, i) => ({ i, o })).filter(({ o }) => usable(o)).map(({ i, o }) => ({ i, ...crossing(o, best.raw) }))
+      .filter((x) => x.at > x.f).sort((a, b) => a.at - a.f - (b.at - b.f))[0];
+    if (near) add(near.f, near.at, near.i);
   }
-  if (facing && key === "raise" && facing.policy.moves[facing.move].kind === "raise") return rate(facing.policy, facing.reach, "raise", null);
-  const kind: MoveKind = key === "fold" ? "fold" : key === "raise" ? "raise" : "bet";
-  for (const n of [trees[pick], ...trees]) {
-    const r = reply(n);
-    if (r && r.policy.moves.some((m) => m.kind === kind)) return rate(r.policy, from, kind, key === "bluff" ? 0 : key === "value" ? 1 : null);
+  // En el river, pagar o no depende solo de qué parte de lo que apuesta pierde contra mí.
+  const calls = options.findIndex((o) => o.move.kind === "call");
+  const fold = options.findIndex((o) => o.move.kind === "fold");
+  if (c.street === 5 && c.needed !== null && calls >= 0 && (pick === calls || pick === fold) && Math.abs(c.equity - c.needed) >= 0.02) {
+    const more = c.needed > c.equity;
+    out.push({ key: "bluff", now: c.equity, at: c.needed, to: more ? calls : fold, sure: bluffsBeyond(c, more) });
   }
-  return null;
+  return out;
 }
 
+const clamp = (p: number) => Math.max(0.005, Math.min(0.995, p));
+
+/** Probabilidad de que farolee tanto (o tan poco) como para que cambie mi decisión de pagar. */
+function bluffsBeyond({ reading, villain, against, hero, equity, needed, beliefs }: Context, more: boolean): number | null {
+  const last = reading.seen.filter((s) => s.player === villain).at(-1);
+  if (!last || last.decision.moves[last.move].kind !== "bet") return null;
+  // Con qué frecuencia apuesta las manos que pierden contra mí, y a cuánto tendría que subir.
+  let [all, bet] = [0, 0];
+  last.decision.id.forEach((id, i) => {
+    if (has(hero, id) || against[id] <= 0.5) return;
+    all += last.decision.reach[i];
+    bet += last.decision.reach[i] * last.decision.play[last.move][i];
+  });
+  if (!(all > 0) || !(equity > 0) || equity >= 1) return null;
+  const times = (needed! * (1 - equity)) / ((1 - needed!) * equity);
+  const now = clamp(bet / all);
+  return beyond(beliefs, "bluff", logit(clamp(now * times)) - logit(now), more);
+}
+
+function decide(options: readonly Option[], judged: Judgement, c: { reading: Reading; thresholds: readonly Threshold[]; enough: boolean; prizes: boolean }): Verdict {
+  const { pick: base, runnerUp, rival, mine, pot } = judged;
+  const gap = options[base].ev !== null && options[runnerUp].ev !== null ? options[base].ev! - options[runnerUp].ev! : null;
+  const common = { base, runnerUp, gap, even: base !== runnerUp && gap !== null && gap < TOLERANCE * pot };
+  if (Math.min(c.reading.rarest, rival, mine) < ASSUMPTIONS.unknown) return { ...common, kind: "none", pick: null, why: "line", switched: null };
+  const fold = options.findIndex((o) => o.move.kind === "fold");
+  if (c.prizes && options[base].move.kind === "call" && fold >= 0) return { ...common, kind: "lean", pick: fold, why: null, switched: "prizes" };
+  // Me aparto de la solución solo si lo visto ya pasa del umbral con la confianza pedida.
+  const read = c.enough ? c.thresholds.find((t) => t.sure !== null && t.sure >= ASSUMPTIONS.switchAt) : undefined;
+  if (read) return { ...common, kind: "lean", pick: read.to, why: null, switched: "read" };
+  const { ev, doubt } = options[judged.basis];
+  return { ...common, kind: ev === null ? "lean" : "number", pick: base, why: doubt, switched: null };
+}
+
+/** Compara el rango visto desde mis cartas con el que tendría si no las tuviera yo. */
+function blockers(options: readonly Option[], { pick }: Verdict, decision: Decision, { weights, board, solution }: Reading, hero: readonly [Card, Card], villain: 0 | 1): BlockerReport {
+  const his = weights[villain];
+  const heaviest = his.reduce((m, x) => Math.max(m, x), 0);
+  const count = new Map<Made, { before: number; after: number }>();
+  for (let i = 0; i < 1326; i++) {
+    if (!(his[i] > 0)) continue;
+    const { made } = readHand([COMBO_A[i], COMBO_B[i]], board);
+    const c = count.get(made) ?? { before: 0, after: 0 };
+    c.before += his[i] / heaviest;
+    if (!has(hero, i)) c.after += his[i] / heaviest;
+    count.set(made, c);
+  }
+  const removed = [...count].map(([made, c]) => ({ made, ...c })).filter((c) => c.before - c.after > 0.25)
+    .sort((x, y) => (y.before - y.after) / y.before - (x.before - x.after) / x.before);
+  const bets = options.map((_, i) => i).filter((i) => aggressive(options[i].move.kind) && options[i].responses.length).sort((a, b) => options[b].raw - options[a].raw);
+  const line = pick !== null && bets.includes(pick) ? pick : (bets[0] ?? null);
+  let fold = 0;
+  if (line !== null) {
+    const reply = solution.decisions.get(decision.next[line])!;
+    const at = reply.moves.findIndex((m) => m.kind === "fold");
+    const rate = (dead: readonly Card[]) => {
+      let [all, out] = [0, 0];
+      reply.id.forEach((id, i) => {
+        if (has(dead, id)) return;
+        all += reply.reach[i];
+        out += reply.reach[i] * reply.play[at][i];
+      });
+      return all > 0 ? out / all : 0;
+    };
+    if (at >= 0) fold = rate(hero) - rate([]);
+  }
+  return { fold, line, removed };
+}

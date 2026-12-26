@@ -246,6 +246,20 @@ export function versions(b: Beliefs, count: number): Tilt[] {
   });
 }
 
+/**
+ * Probabilidad de que una tendencia pase de `x` (en logit frente a la referencia), por arriba o por
+ * abajo. null si no se le ha visto ninguna decisión de ese tipo.
+ */
+export function beyond(b: Beliefs, key: TrendKey, x: number, above: boolean): number | null {
+  const kind = key === "fold" ? "fold" : key === "raise" ? "raise" : "bet";
+  if (!b.seen.some((e) => e.expected[kind] !== undefined)) return null;
+  const p = marginal(b, key);
+  // Dentro de cada celda se reparte por igual, para que el resultado no dé saltos.
+  let more = 0;
+  for (let i = 0; i < SIZE; i++) more += p[i] * Math.max(0, Math.min(1, (AXIS[i] - x) / STEP + 0.5));
+  return above ? more : 1 - more;
+}
+
 export interface Tally {
   chances: number;
   times: number;

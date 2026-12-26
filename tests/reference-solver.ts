@@ -1,6 +1,6 @@
 import type { Card } from "@/shared/cards";
-import { buildStreet, type Move, type StreetMenu, type StreetNode } from "./betting";
-import { addShowdown, compatible, makeShowdown, remaining, strengths, twins, type Hands, type Pair, type Showdown } from "./matchup";
+import { buildStreet, type Move, type StreetMenu, type StreetNode } from "@/strategy/betting";
+import { addShowdown, compatible, makeShowdown, remaining, strengths, twins, type Hands, type Pair, type Showdown } from "@/strategy/matchup";
 
 /**
  * Solver local de un subjuego mano a mano. En el river y el turn recorre todas las cartas por

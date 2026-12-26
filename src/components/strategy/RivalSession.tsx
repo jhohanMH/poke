@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { costOf } from "@/strategy/analyse-spot";
 import type { StrategyResponse } from "@/strategy/protocol";
 import type { Round, Step, Study } from "@/strategy/session";
 import type { Tilt } from "@/strategy/policy";
@@ -86,12 +87,12 @@ export function RivalSession() {
     if (m.round.end) setTally((t) => ({ ...t, hands: t.hands + 1 }));
   });
   // La cuenta se anota al ver la solución, que puede llegar después de elegir.
-  const loss = study && chosen !== null ? Math.max(0, study.analysis.lines[study.analysis.plan.pick].ev - study.analysis.lines[chosen].ev) : null;
+  const loss = study && chosen !== null ? costOf(study.analysis, chosen) : null;
   const counted = useRef<Study | null>(null);
   useEffect(() => {
     if (loss === null || counted.current === study) return;
     counted.current = study;
-    setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (loss > 0.05 ? 1 : 0), lost: t.lost + loss }));
+    setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (loss > study!.analysis.margin ? 1 : 0), lost: t.lost + loss }));
   }, [loss, study]);
 
   const start = () => {
@@ -132,7 +133,7 @@ export function RivalSession() {
   if (over && beliefs) return (
     <section className="flex flex-col gap-4">
       <h2 className="text-xl font-bold">Así ha ido</h2>
-      <p className="text-[15px] leading-relaxed">{tally.hands} manos y {tally.decisions} decisiones. {tally.decisions ? `En ${tally.decisions - tally.mistakes} elegiste lo mejor o algo equivalente. El resto te costó ${num(tally.lost)} BB de media.` : ""}</p>
+      <p className="text-[15px] leading-relaxed">{tally.hands} manos y {tally.decisions} decisiones. {tally.decisions ? `En ${tally.decisions - tally.mistakes} de las que tienen cifra elegiste lo mejor o algo equivalente. El resto te costó ${num(tally.lost)} BB de media.` : ""}</p>
       <RivalProfile beliefs={beliefs} truth={truth} />
       <button type="button" className="h-12 rounded-xl bg-accent font-semibold text-felt" onClick={start}>Otro rival</button>
     </section>
@@ -159,7 +160,7 @@ export function RivalSession() {
         </div>
       ) : !study ? <Working step={strategy.step} /> : (
         <>
-          <p role="status" className={`font-semibold ${loss! > 0.05 ? "text-warn" : "text-accent"}`} data-testid="verdict">{loss! > 0.05 ? `Tu jugada cuesta ${num(loss!)} BB de media.` : "Bien jugado: es la mejor o vale lo mismo."}</p>
+          <p role="status" className={`font-semibold ${loss === null ? "text-muted" : loss > study.analysis.margin ? "text-warn" : "text-accent"}`} data-testid="verdict">{loss === null ? "Sin cifra fiable aquí: no te lo cuento como acierto ni como error." : loss > study.analysis.margin ? `Tu jugada cuesta ${num(loss)} BB de media.` : "Bien jugado: es la mejor o vale lo mismo."}</p>
           <Reasoning study={study} unit="BB" chosen={chosen} />
           <button type="button" className="primary" onClick={() => go({ type: "play", choice: chosen })}>Seguir con mi jugada</button>
         </>

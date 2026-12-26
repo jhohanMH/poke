@@ -2,16 +2,18 @@ import type { Card } from "@/shared/cards";
 import { COMBO_A, COMBO_B, comboIndex } from "@/worker/equity";
 import { evaluate7 } from "@/worker/evaluator";
 import { createRng } from "@/worker/rng";
+import type { Thinker } from "@/solver/thinker";
+import { MENUS } from "@/solver/menus";
 import { analyseSpot, type Analysis } from "./analyse-spot";
-import { READING } from "./play-tree";
 import { buildStreet, follow, type Move } from "./betting";
+import { streetState } from "./line";
 import type { Pair } from "./matchup";
 import { act, type Tilt } from "./policy";
 import { rangeWeights, type RangeSpec } from "./ranges";
-import { EFFORT, readLine, type Effort, type Memory, type Progress, type Reading } from "./read-line";
-import { CHANCE, DECISION, FOLD } from "./solver";
-import { MENUS, type SpotInput } from "./spot";
-import { meanTilt, nextHand, observe, stranger, type Beliefs } from "./tendencies";
+import { readLine, type Progress, type Seen } from "./read-line";
+import { policyOf, without } from "./rival";
+import type { SpotInput } from "./spot";
+import { nextHand, observe, stranger, type Beliefs } from "./tendencies";
 import { explain, type Explanation } from "./voice";
 
 /** De dónde sale una mano de práctica. Rangos y fichas son supuestos del ejercicio. */
@@ -84,12 +86,11 @@ export class Session {
   private villain: [Card, Card] = [2, 3];
   private runout: Card[] = [];
   private line: Move[][] = [];
-  private memory: Memory = new Map();
   private previous: Analysis | undefined;
   private options: Move[] = [];
   private hand = 0;
 
-  constructor(seed: number, private readonly effort: Effort = EFFORT) {
+  constructor(seed: number, private readonly thinker: Thinker) {
     const rng = createRng(seed);
     this.next = () => rng() / 2 ** 32;
     this.tilt = { fold: this.normal(), raise: this.normal(), bluff: this.normal(), value: this.normal() };
@@ -114,12 +115,9 @@ export class Session {
     const { pot, stack, seat } = this.scenario;
     return { hero: this.hero, seat, board: this.board, from: 4, ranges: this.ranges, pot, stack, line: this.line, beliefs: this.beliefs };
   }
-  private read(): Reading {
-    return readLine(this.spot(), this.effort, meanTilt(this.beliefs), { memory: this.memory, open: true });
-  }
 
   /** Reparte otra mano y juega por el rival hasta que me toque. */
-  deal(): Round {
+  deal(): Promise<Round> {
     if (this.hand++) {
       this.beliefs = nextHand(this.beliefs);
       if (this.next() < 0.1) this.tilt[(["fold", "raise", "bluff", "value"] as const)[Math.floor(this.next() * 4)]] = this.normal();
@@ -148,13 +146,12 @@ export class Session {
       used.add(c);
     }
     this.line = [[]];
-    this.memory.clear();
     this.previous = undefined;
     return this.advance();
   }
 
   /** Mi jugada, por su posición en `options`, y lo que el rival haga después. */
-  play(choice: number): Round {
+  play(choice: number): Promise<Round> {
     const move = this.options[choice];
     if (!move) throw new RangeError("Esa opción no existe");
     this.line = [...this.line.slice(0, -1), [...this.line[this.line.length - 1], move]];
@@ -162,20 +159,12 @@ export class Session {
   }
 
   /** Estudia la decisión que tengo delante. */
-  study(progress?: Progress): Study {
-    const { analysis } = analyseSpot(this.spot(), this.effort, { progress, memory: this.memory });
+  async study(progress?: Progress): Promise<Study> {
+    const { analysis } = await analyseSpot(this.spot(), this.thinker, { progress });
     const { hero, beliefs, previous } = this;
     const explanation = explain(analysis, { hero, board: this.board, beliefs, unit: "BB", previous });
     this.previous = analysis;
     return { analysis, explanation };
-  }
-
-  /** Las opciones del árbol que se estudiará, sin esperar a resolverlo. */
-  private ahead(): Move[] {
-    const { pot, stack } = this.street();
-    const street = this.board.length as 4 | 5;
-    const observed = this.line[this.line.length - 1];
-    return follow(buildStreet(pot, stack, MENUS[street].base, { observed, focus: MENUS[street].focus }), observed).node.moves;
   }
 
   /** Bote y stack al empezar la calle actual. */
@@ -189,47 +178,58 @@ export class Session {
     return { pot, stack };
   }
 
-  private advance(): Round {
+  /** Las opciones que se estudiarán, sin esperar a resolver nada. */
+  private ahead(): Move[] {
+    const { pot, stack } = this.street();
+    const { first, second, focus } = MENUS[this.board.length as 4 | 5];
+    const observed = this.line[this.line.length - 1];
+    return follow(buildStreet(pot, stack, [first, second], { observed, focus }), observed).node.moves;
+  }
+
+  private async advance(): Promise<Round> {
     const { seat } = this.scenario;
     for (;;) {
-      // Si abro yo la calle no hay nada que leer todavía: la mesa se enseña sin esperar.
-      if (seat === 0 && !this.line[this.line.length - 1].length) {
+      const last = this.line[this.line.length - 1];
+      const state = streetState(last, this.street().stack);
+      if (state.player === seat) {
         this.options = this.ahead();
         return this.view(null);
       }
-      const reading = this.read();
-      const { end, stages: [stage] } = reading;
-      if (end.kind === CHANCE) {
+      if (state.player === null && state.folded === null && !state.allIn && this.board.length < 5) {
         this.line = [...this.line, []];
         continue;
       }
-      if (end.kind !== DECISION) return this.finish(reading, end.kind === FOLD ? end.loser : null);
-      if (end.player === seat) {
-        this.options = reading.fine ? end.moves : this.ahead();
-        return this.view(null);
-      }
-      const policy = stage.model.policy(end, stage.board, stage.reach, READING);
-      const probs = end.moves.map(() => new Float64Array(policy.n));
+      const { node, solution, weights, board, seen } = await readLine(this.spot(), this.thinker, { quick: true });
+      if (state.player === null) return this.finish(seen, state.folded);
+      const decision = solution.decisions.get(node!)!;
+      const policy = policyOf(decision, board, weights);
+      const probs = decision.moves.map(() => new Float64Array(policy.n));
       act(policy, this.tilt, probs);
-      const mine = stage.hands[1 - seat].id.indexOf(comboIndex(...this.villain));
-      const reach = stage.reach[1 - seat];
-      const all = reach.reduce((s, x) => s + x, 0);
+      const mine = decision.id.indexOf(comboIndex(...this.villain));
+      const all = policy.reach.reduce((s, x) => s + x, 0);
       // Si su mano ya se había descartado por improbable, actúa como el conjunto de su rango.
-      const chance = (p: Float64Array) => (mine >= 0 ? p[mine] : p.reduce((s, x, i) => s + x * reach[i], 0) / all);
+      const chance = (p: Float64Array) => (mine >= 0 ? p[mine] : p.reduce((s, x, i) => s + x * policy.reach[i], 0) / all);
       let left = this.next();
-      let move = end.moves.findIndex((_, m) => (left -= chance(probs[m])) <= 0);
-      if (move < 0) move = end.moves.length - 1;
-      this.line = [...this.line.slice(0, -1), [...this.line[this.line.length - 1], end.moves[move]]];
+      let move = decision.moves.findIndex((_, m) => (left -= chance(probs[m])) <= 0);
+      if (move < 0) move = decision.moves.length - 1;
+      this.line = [...this.line.slice(0, -1), [...last, decision.moves[move]]];
     }
   }
 
-  private finish(reading: Reading, loser: 0 | 1 | null): Round {
+  private finish(seen: readonly Seen[], loser: 0 | 1 | null): Round {
     const { seat } = this.scenario;
     // Se aprende al terminar, que es cuando se sabe si enseñó la mano.
     const id = comboIndex(...this.villain);
-    for (const { policy, reach, move, street, hands } of [...reading.past, ...reading.stages[0].decisions]) {
-      const at = hands.id.indexOf(id);
-      this.beliefs = observe(this.beliefs, { policy, reach, move, street, shown: loser === null && at >= 0 ? at : undefined });
+    let ranges: Pair<Float64Array> = [Float64Array.from(this.ranges[0]), Float64Array.from(this.ranges[1])];
+    for (const { player, decision, move, street, board } of seen) {
+      if (player !== seat) {
+        const policy = policyOf(decision, board, player === 0 ? [without(ranges[0], this.hero), ranges[1]] : [ranges[0], without(ranges[1], this.hero)]);
+        const at = decision.id.indexOf(id);
+        this.beliefs = observe(this.beliefs, { policy, reach: policy.reach, move, street, shown: loser === null && at >= 0 ? at : undefined });
+      }
+      const next = new Float64Array(1326);
+      decision.id.forEach((c, i) => (next[c] = ranges[player][c] * decision.play[move][i]));
+      ranges = player === 0 ? [next, ranges[1]] : [ranges[0], next];
     }
     const { pot, stack } = this.street();
     const last = this.line[this.line.length - 1];

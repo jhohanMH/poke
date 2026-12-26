@@ -1,0 +1,111 @@
+//! Puerta de entrada desde JavaScript: números en memoria compartida, sin nada más.
+//!
+//! El que llama escribe la situación en un bloque (ver `port.rs`), pide vueltas y lee el resultado en
+//! otro. Un flop puede repartirse entre varios workers: cada uno guarda unas cartas de turn y entre
+//! todos suman lo que vale cada línea.
+use crate::river::Mode;
+use crate::port::{read_spot, write_reports};
+use crate::solver::{Report, Solver};
+
+struct State {
+    solver: Option<Solver>,
+    /// Decisiones de cada jugador tras la última evaluación.
+    reports: [Vec<Report>; 2],
+    input: Vec<f64>,
+    output: Vec<f32>,
+    error: String,
+}
+
+static mut STATE: State = State { solver: None, reports: [vec![], vec![]], input: vec![], output: vec![], error: String::new() };
+
+#[allow(static_mut_refs)]
+fn state() -> &'static mut State {
+    // SAFETY: cada worker tiene su propia instancia y un solo hilo.
+    unsafe { &mut STATE }
+}
+
+/// Reserva la entrada y devuelve su dirección.
+#[no_mangle]
+pub extern "C" fn input(len: usize) -> *mut f64 {
+    let s = state();
+    s.input = vec![0.0; len];
+    s.input.as_mut_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn output() -> *const f32 {
+    state().output.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn error() -> *const u8 {
+    state().error.as_ptr()
+}
+
+/// Prepara la situación escrita en `input`. `horizon` son las vueltas previstas; `share` y `of`,
+/// qué parte de los turns lleva este worker. Devuelve 0, o la longitud del mensaje de error.
+#[no_mangle]
+pub extern "C" fn load(horizon: u32, share: usize, of: usize) -> usize {
+    let s = state();
+    s.solver = None;
+    match read_spot(&s.input).and_then(|spot| Solver::partial(spot, share, of)) {
+        Ok(mut solver) => {
+            solver.horizon = horizon as f32;
+            s.solver = Some(solver);
+            0
+        }
+        Err(e) => {
+            s.error = e;
+            s.error.len()
+        }
+    }
+}
+
+fn solver() -> &'static mut Solver {
+    state().solver.as_mut().expect("sin situación")
+}
+
+/// Megas que ocupan las tablas.
+#[no_mangle]
+pub extern "C" fn megabytes() -> f64 {
+    solver().memory_mb()
+}
+
+fn mode(kind: u32) -> Mode {
+    match kind {
+        0 => solver().training(),
+        1 => Mode::Average,
+        _ => Mode::Best,
+    }
+}
+
+/// Primera mitad de una vuelta repartida: deja en `output` lo que vale cada línea con las cartas de
+/// este worker y devuelve cuántos números son. `kind`: 0 entrena, 1 sigue la media, 2 responde lo mejor.
+#[no_mangle]
+pub extern "C" fn open(me: usize, kind: u32) -> usize {
+    if kind == 0 && me == 0 {
+        solver().tick();
+    }
+    state().output = solver().open(me, mode(kind), 1);
+    state().output.len()
+}
+
+/// Segunda mitad: `output` trae ya la suma de todos los workers. Devuelve el valor medio de `me`.
+#[no_mangle]
+pub extern "C" fn close(me: usize, kind: u32) -> f64 {
+    let value = solver().close(me, mode(kind), &state().output);
+    if kind > 0 {
+        state().reports[me] = solver().decisions(me);
+    }
+    solver().weighted(me, &value)
+}
+
+/// Escribe en `output` las decisiones de la calle de partida, según la última evaluación de cada
+/// jugador, y devuelve cuántos números son.
+#[no_mangle]
+pub extern "C" fn report() -> usize {
+    let mut list: Vec<&Report> = state().reports.iter().flatten().collect();
+    list.sort_by_key(|r| r.node);
+    state().output = write_reports(solver(), &list);
+    state().output.len()
+}

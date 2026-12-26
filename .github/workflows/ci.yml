@@ -21,6 +21,7 @@ jobs:
           - { name: Lint, run: npm run lint }
           - { name: Unitarias y regresión, run: npm test }
           - { name: Evaluador completo, run: npx tsx bench/full-enum.ts }
+          - { name: Motor de Rust, run: cargo test --release --manifest-path engine/Cargo.toml && node scripts/build-engine.mjs --check }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,9 +29,9 @@ jobs:
       - run: npm ci
       - run: ${{ matrix.run }}
   browser:
-    name: Build e integración
+    name: EV validado, build e integración
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

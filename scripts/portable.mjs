@@ -9,10 +9,24 @@ const bundle = async (opts) => (await build({
   bundle: true, minify: true, write: false, target: "es2022", jsx:"automatic", format:"iife",
   define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_BUILD": '"portable-1"' }, ...opts,
 })).outputFiles[0].text;
+const embed = (sources) => "const workerURLs=Object.fromEntries(Object.entries(" + JSON.stringify(sources) + ').map(([k,v])=>[k,URL.createObjectURL(new Blob([v],{type:"text/javascript"}))]));';
+const nested = {
+  name: "nested",
+  setup(build) {
+    build.onLoad({ filter: /[/\\]solver[/\\]arms\.ts$/ }, ({ path }) => {
+      const contents = read(path).replace('new URL("./solver.worker.ts", import.meta.url)', "workerURLs.solver").replace('{ type: "module" }', '{ type: "classic" }');
+      if (contents === read(path)) throw new Error("Revisar worker en " + path);
+      return { contents, loader: "ts" };
+    });
+  },
+};
 const sources = {};
-for (const [name, dir] of [["engine", "worker"], ["vision", "vision"], ["strategy", "strategy"]]) {
-  sources[name] = await bundle({ entryPoints: ["src/" + dir + "/" + name + ".worker.ts"] });
+for (const [name, dir] of [["engine", "worker"], ["vision", "vision"], ["solver", "solver"], ["strategy", "strategy"]]) {
+  sources[name] = await bundle({ entryPoints: ["src/" + dir + "/" + name + ".worker.ts"], plugins: [nested] });
 }
+// Los workers de cálculo los abre el de estrategia, así que su código viaja dentro de él.
+sources.strategy = embed({ solver: sources.solver }) + "\n" + sources.strategy;
+delete sources.solver;
 const plugin = {
   name: "offline",
   setup(build) {
@@ -47,14 +61,14 @@ const style = readdirSync("out/_next/static/chunks").filter((n)=>n.endsWith(".cs
 if (!style.includes(".coach-table")) throw new Error("Primero compila la PWA actual");
 const licenses = ["react","react-dom","scheduler","tailwindcss","mediabunny"].map((n)=>n+"\n"+read("node_modules/"+n+"/LICENSE")).join("\n");
 const code = [
-  'const workerURLs=Object.fromEntries(Object.entries(' + JSON.stringify(sources) + ').map(([k,v])=>[k,URL.createObjectURL(new Blob([v],{type:"text/javascript"}))]));',
+  embed(sources),
   'const bundledVideo=ext=>new Blob([Uint8Array.from(atob(document.getElementById(ext).textContent),c=>c.charCodeAt(0))],{type:"video/"+ext});', app,
 ].join("\n").replace(/<\/script/gi,"<\\/script");
 const hash = createHash("sha256").update(code).digest("base64");
 const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07130e">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>ApexPoker Vision · Entrenamiento</title>
 <link rel="icon" href="data:image/png;base64,${b64("public/icons/icon-192.png")}"><style>${style}</style>
 </head><body class="min-h-dvh font-sans"><div id="root">Abre este archivo con Chrome para entrenar en tu dispositivo.</div>

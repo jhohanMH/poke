@@ -28,6 +28,8 @@ export interface SpotQuery {
   pot: number;
   stack: number;
   line: Move[][];
+  /** Quien apostó o subió por última vez antes de esa calle, si se sabe. */
+  initiative: 0 | 1 | null;
   notes: Note[];
   tournament?: Tournament;
   unit: string;
