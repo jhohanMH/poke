@@ -2,7 +2,7 @@
 
 Hay dos motores. El de equity y evaluación, en TypeScript, es este documento. El que resuelve decisiones después del flop es `engine/`, en Rust, y está en `docs/strategy.md`.
 
-Medido con `npm run bench` en un Xeon a 2,1 GHz con Node 22. **No predice un móvil**: falta medir en Android.
+Medido con `npm run bench` en un Xeon a 2,1 GHz con Node 22. Lo medido en un móvil real está en `docs/architecture.md`.
 
 ## Evaluador
 

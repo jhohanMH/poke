@@ -32,7 +32,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Decisiones de arquitectura
 
 - **Workers:** `vision`, `engine` y `strategy` son independientes: un fotograma lento no retrasa un cálculo ni al revés. `strategy` abre hasta cuatro `solver`, que se reparten las cartas según lo rápido que va cada uno y suman resultados en cada media vuelta. Para cancelar un análisis se apaga su worker.
-- **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
+- **Grabaciones:** WebCodecs dentro del worker → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
 - **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
 - **Dos respuestas:** primero la jugada, sin cifra, en menos de 1,5 s; después la cuenta completa en el mismo sitio. La primera agrupa las manos que se juegan igual (`solver/thin.ts`) y deja la mía aparte; nunca da cifras. Si otra jugada vale lo mismo no se cambia lo dicho; si gana, se avisa.
 - **Tablas preflop:** resueltas aquí, con el reparto de cada bote medido por el solver postflop en una muestra de flops. Método, supuestos y ruido en `docs/preflop.md`. Dan los rangos con los que empieza una jugada y el EV de cada decisión preflop.
@@ -53,7 +53,9 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
-- **Lectura de píxeles por dos vías** (GPU y CPU): `recording.ts` prueba ambas en los primeros 24 fotogramas y sigue con la más rápida del dispositivo, salvo que la GPU devuelva otros colores: antes acertar que correr.
+- **Decodificación directa** (`decode.ts`): mediabunny abre el archivo, pero en Android su decodificador copia entero cada fotograma. Aquí cada uno se dibuja **dentro del aviso en que sale** o se suelta: guardarlo para después trae de vuelta un fallo de Chrome que cambia su imagen. La biblioteca queda de reserva para archivos raros.
+- **Lectura de píxeles por tres vías** (WebGL sin pararse a esperar, lienzo en la GPU y lienzo en memoria): `recording.ts` las compara con los tres primeros fotogramas y elige la mejor del dispositivo, siempre que dé los colores de la CPU: antes acertar que correr. Si el navegador quita la GPU o el decodificador, se retoma en el fotograma perdido.
+- **Lo que no cambia no se relee** (`memo.ts`): los mismos píxeles dan la misma lectura. Quien lea una zona nueva debe declarar entera la parte del mosaico que mira.
 - **Diagnóstico** (`src/diagnostics/`): el JSON exportado no lleva cartas, importes, nombres de archivo ni direcciones. `sanitise` quita dominios y parámetros, porque la URL de Vercel puede incluir un permiso de acceso.
 - **Demostración:** `src/demo/scenario.ts` es la verdad y `scripts/make-demo.mts` la dibuja. Tras cambiar una, regenerar la otra. No usa grabaciones reales.
 - **Android:** PWA instalable desde Chrome, no APK. Motivos en `docs/architecture.md`.
@@ -118,7 +120,10 @@ src/
 │   └── matchup.ts, hand-reading.ts, texture.ts, line.ts, betting.ts, ranges.ts, assumptions.ts, benchmark.ts
 ├── vision/
 │   ├── vision.worker.ts      entrada del análisis de grabaciones
-│   ├── recording.ts          archivo de video → mosaicos
+│   ├── recording.ts          archivo de video → mosaicos, por la vía más rápida del dispositivo
+│   ├── decode.ts             fotogramas pedidos, entregados en el instante en que salen del decodificador
+│   ├── gl-reader.ts          mosaicos con WebGL, sin pararse a esperar los píxeles
+│   ├── memo.ts               no volver a leer una zona cuyos píxeles no han cambiado
 │   ├── atlas.ts, glyph.ts    mosaico, manchas de tinta y plantillas
 │   ├── card-reader.ts        rango, palo y atenuado
 │   ├── amount-reader.ts      bote y stack
@@ -157,15 +162,15 @@ tests/                        unitarias; browser/ usa Chromium; reference-solver
 | Fase | Estado |
 | --- | --- |
 | 1. Esqueleto | Hecha |
-| 2. Motor | Hecha; falta medir en Android |
+| 2. Motor | Hecha y medida en un Galaxy A56 |
 | 3. Visión de grabaciones | Hecha para la app Android en vertical 1080x2340, con asientos, acciones y confianza por carta |
 | 3b. Visión por cámara de cartas físicas | Pendiente: `camera.ts`, `CameraStage.tsx`, `RoiOverlay.tsx` |
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
-| 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla. Será en un Galaxy A56 5G: 4 núcleos rápidos y 4 lentos, pantalla de 1080x2340. El modo en vivo se prueba a 360x660, lo más justo que da esa pantalla |
-| 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención; falta medir en Android |
-| 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s y registro de fugas; falta probarlo en Android |
+| 6. Primera prueba en un móvil | Hecha el 26-12-2026 en un Galaxy A56 5G (`docs/architecture.md`): el solver cumple y da lo mismo que aquí, bit a bit. El video fue a 0,72 veces el tiempo real; la lectura se ha cambiado por eso y falta medirla allí. Faltan también la cámara, la calculadora y la app instalada |
+| 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención |
+| 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s, también en el móvil, y registro de fugas |
 
 Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, botes de tres o más después del flop, comisión en las tablas de cash.
 

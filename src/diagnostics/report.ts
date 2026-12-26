@@ -38,7 +38,7 @@ export function checks(d: Diagnostics): Check[] {
 export function buildReport(d: Diagnostics, now = new Date()) {
   const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
   return {
-    format: "apexpoker-diagnostico/3",
+    format: "apexpoker-diagnostico/4",
     generatedAt: now.toISOString(),
     build: process.env.NEXT_PUBLIC_BUILD ?? "local",
     checks: checks(d),

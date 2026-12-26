@@ -1,7 +1,7 @@
 import { percentiles } from "@/shared/stats";
 import { BCPOKER_MOBILE, matchesProfile } from "./profiles/bcpoker-mobile";
 import type { VisionRequest, VisionResponse } from "./protocol";
-import { CALIBRATION_FRAMES, readRecording, UnsupportedRecording, type ReadPath, type RecordingInfo } from "./recording";
+import { readRecording, UnsupportedRecording, type PathChoice, type RecordingInfo } from "./recording";
 import { HOLD_MS } from "./stabilizer";
 import { RecordingAnalyzer } from "./recording-analyzer";
 
@@ -12,9 +12,7 @@ async function analyse(id: number, file: Blob) {
   const start = performance.now();
   const analyzer = new RecordingAnalyzer();
   let video: RecordingInfo = { duration: 0, width: 0, height: 0, codec: null, sizeMb: 0 };
-  let path: ReadPath = "gpu";
-  let drift = 0;
-  const calibration: Record<ReadPath, number[]> = { gpu: [], cpu: [] };
+  let choice: PathChoice | null = null;
   const wait: number[] = [];
   const read: number[] = [];
   const work: number[] = [];
@@ -37,10 +35,10 @@ async function analyse(id: number, file: Blob) {
     processing.push(frame.waitMs + combinedMs);
     work.push(now - t);
     wait.push(frame.waitMs);
-    path = frame.path;
-    drift = frame.drift;
-    if (work.length <= 2 * CALIBRATION_FRAMES) calibration[path].push(frame.readMs);
-    else read.push(frame.readMs);
+    if (frame.choice) {
+      choice = frame.choice;
+      read.push(frame.readMs);
+    }
     for (const r of readings) {
       if (r.card !== null) cardsRead++;
       else if (r.present) cardsRejected++;
@@ -60,9 +58,8 @@ async function analyse(id: number, file: Blob) {
     id,
     hands,
     stats: {
-      video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, path,
-      pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null }, pathDrift: Math.round(drift * 100) / 100,
-      waitMs: percentiles(wait), readMs: percentiles(read.length ? read : calibration[path]), analyseMs: percentiles(work),
+      video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, choice,
+      waitMs: percentiles(wait), readMs: percentiles(read), analyseMs: percentiles(work),
       readAndAnalyseMs: percentiles(combined), processMs: percentiles(processing),
       sampleFps: SAMPLE_FPS, holdMs: HOLD_MS,
       cardsRead, cardsRejected,

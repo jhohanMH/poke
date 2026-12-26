@@ -145,6 +145,12 @@ De las 141 acciones, 13 son «pasar» deducidos por el turno. La posición de la
 
 **Cautelas:** un solo dispositivo y 14 manos; varios fotogramas muestran la misma carta, así que las muestras no son independientes. El límite temporal de una mano reservada se corrigió de 574,0 a 574,5 s tras comprobar en la imagen que la anotación era imprecisa.
 
+### Vías de lectura y velocidad
+
+- **Las tres formas de traer los píxeles leen lo mismo.** En Chromium, 15.904 lecturas de cartas de las dos grabaciones, a 10 por segundo, son iguales con WebGL, con el lienzo en la GPU y con el lienzo en memoria; las manos, acciones y confianzas que salen, también. El color se separa 0,1 de 255 de media en las cartas y 0,3 en los asientos.
+- **Decodificar directamente elige los mismos fotogramas que la biblioteca**, con los archivos originales y con fotogramas desordenados, ritmo variable y WebM (`tests/browser/video.test.ts`). En cinco minutos de la primera grabación, sin recomprimir, la versión anterior y esta dan lo mismo: 7 manos, 54 acciones y todas las confianzas.
+- **No releer las zonas que no cambian** deja igual toda esta evaluación y baja el análisis de un fotograma, en Node, de 3,1 a 0,5 ms de mediana; con los asientos, de 3,8 a 1,6.
+
 ## Repetir la evaluación
 
 ```

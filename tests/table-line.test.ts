@@ -37,6 +37,31 @@ describe("lectura de un asiento", () => {
     expect([got[1], got[4], got[7]].map((s) => s.shown)).toEqual([card("Ah 10s"), card("9c 9d"), card("Kd 2c")]);
     expect(got[1].holding).toBe(false);
   });
+  it("solo mira su zona, así que mientras no cambie no hace falta releerlo", () => {
+    const scenes: Scene["seats"][] = [
+      { 0: { stack: "9,125", holding: true, label: "green" }, 1: { stack: "0", shown: card("Ah 10s") }, 4: { stack: "7,005", holding: true, dealer: true }, 7: { stack: "18.4K", shown: card("Kd 2c") }, 8: { stack: "64.8K", label: "red" } },
+      { 2: { stack: "30.6K", shown: card("9c 9d") }, 3: { stack: "850", holding: true }, 5: { stack: "104.2K", shown: card("Qh Jh") }, 6: { stack: "2.36", dealer: true } },
+    ];
+    for (const seats of scenes) {
+      const px = toSeats(drawFrame({ seats, noise: 10 }));
+      for (const s of P.spots) {
+        const fresh = new SeatReader(P.strips, P.frame, new AmountReader(P.digits), new CardReader(P.cards));
+        const { x, y, width, height } = fresh.area(s);
+        const seen = { inside: 0, outside: 0 };
+        const data = new Proxy(px.data, {
+          get(target, key) {
+            const i = typeof key === "string" ? Number(key) >> 2 : NaN;
+            const [col, row] = [i % px.width, Math.floor(i / px.width)];
+            seen[col >= x && col < x + width && row >= y && row < y + height ? "inside" : "outside"]++;
+            return Reflect.get(target, key, target);
+          },
+        });
+        expect(fresh.read({ ...px, data }, s)).toEqual(reader.read(px, s));
+        expect(seen.inside).toBeGreaterThan(1000);
+        expect(seen.outside).toBe(0);
+      }
+    }
+  });
   it("un asiento vacío no aporta nada", () => {
     expect(read({}).every((s) => s.stack === null && !s.holding && !s.dealer && !s.label && !s.shown)).toBe(true);
   });

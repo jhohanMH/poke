@@ -102,7 +102,11 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   const report = JSON.parse(text);
   const cards = DEMO_HANDS.reduce((n, h) => n + h.hero.length + h.board.length, 0);
   expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards, actionsCorrect: 11, actionsExpected: 11 } });
-  expect(report.videos.at(-1).stats.pathDrift).toBeLessThan(8);
+  // Las vías rápidas de leer el video se han podido probar y dan los colores de la CPU.
+  const { choice } = report.videos.at(-1).stats;
+  expect(choice.direct).toBe(true);
+  expect(choice.drift.gpu).toBeLessThan(2);
+  expect(choice.drift.webgl).toBeLessThan(2);
   expect(report.videos.at(-1).doubts).toBe(0);
   for (const street of ["flop", "turn", "river"]) expect(report.strategy.quick[street].iterations).toBeGreaterThanOrEqual(20);
   expect(report.strategy.turn.error).toBeLessThan(0.005);

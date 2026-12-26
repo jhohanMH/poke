@@ -90,6 +90,9 @@ function enlarge(px: Pixels, x: number, y: number, w: number, h: number, out: Pi
   return out;
 }
 
+/** Lo que se mira de cada asiento, desde el centro de su placa: hacia fuera, hacia la mesa, por encima y por debajo. */
+const REACH = { out: 90, in: 125, up: 236, down: 26 };
+
 /** Píxeles de texto que pueden cambiar por la compresión del video sin que cambie el importe. */
 const FLICKER = 4;
 
@@ -97,6 +100,7 @@ const FLICKER = 4;
 export class SeatReader {
   /** Texto con el que se leyó cada placa por última vez: casi siempre sigue igual. */
   private readonly known = new Map<SeatSpot, { text: Uint8Array; value: number | null }>();
+  private readonly areas = new Map<SeatSpot, Tile>();
   private text = new Uint8Array(0);
 
   constructor(
@@ -110,6 +114,28 @@ export class SeatReader {
   heroDeals(px: Pixels): boolean {
     const { x, y, width, height } = this.strips.tiles.button;
     return share(px, x + width * 0.2, y + height * 0.2, width * 0.6, height * 0.6, YELLOW) > 0.3;
+  }
+
+  /** Centro de la placa en el mosaico, y píxeles del mosaico por cada uno de referencia. */
+  private centre(spot: SeatSpot) {
+    const roi = this.strips.rois[spot.strip];
+    const tile = this.strips.tiles[spot.strip];
+    const k = tile.width / (roi.width * this.frame.width);
+    return { cx: tile.x + (spot.x - roi.x * this.frame.width) * k, cy: tile.y + (spot.y - roi.y * this.frame.height) * k, k };
+  }
+
+  /** Zona del mosaico de la que sale todo lo que se lee de un asiento. */
+  area(spot: SeatSpot): Tile {
+    let area = this.areas.get(spot);
+    if (!area) {
+      const { cx, cy, k } = this.centre(spot);
+      const [left, right] = spot.inward > 0 ? [REACH.out, REACH.in] : [REACH.in, REACH.out];
+      const x = Math.max(0, Math.floor(cx - left * k));
+      const y = Math.max(0, Math.floor(cy - REACH.up * k));
+      area = { x, y, width: Math.min(this.strips.width, Math.ceil(cx + right * k)) - x, height: Math.min(this.strips.height, Math.ceil(cy + REACH.down * k)) - y };
+      this.areas.set(spot, area);
+    }
+    return area;
   }
 
   private stack(px: Pixels, spot: SeatSpot, cx: number, cy: number, k: number): number | null {
@@ -132,12 +158,7 @@ export class SeatReader {
   }
 
   read(px: Pixels, spot: SeatSpot): SeatReading {
-    const { rois, tiles } = this.strips;
-    const roi = rois[spot.strip];
-    const tile = tiles[spot.strip];
-    const k = tile.width / (roi.width * this.frame.width);
-    const cx = tile.x + (spot.x - roi.x * this.frame.width) * k;
-    const cy = tile.y + (spot.y - roi.y * this.frame.height) * k;
+    const { cx, cy, k } = this.centre(spot);
     const near = (dx: number, dy: number, w: number, h: number, test: Parameters<typeof share>[5]) =>
       share(px, cx + (dx - w / 2) * k, cy + (dy - h / 2) * k, w * k, h * k, test);
     const paper = near(-43, -108, 60, 90, PAPER) > 0.35 && near(42, -108, 60, 90, PAPER) > 0.35;

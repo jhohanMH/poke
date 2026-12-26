@@ -5,6 +5,7 @@ import { AmountReader, parseAmount } from "@/vision/amount-reader";
 import { TILES, type Pixels } from "@/vision/atlas";
 import { CardReader } from "@/vision/card-reader";
 import { confidenceOf, doubtsOf, fixCard, HandTracker } from "@/vision/hand-tracker";
+import { Memo } from "@/vision/memo";
 import { BCPOKER_MOBILE, matchesProfile } from "@/vision/profiles/bcpoker-mobile";
 import { RecordingAnalyzer } from "@/vision/recording-analyzer";
 import { Stabilizer } from "@/vision/stabilizer";
@@ -121,6 +122,30 @@ describe("seguimiento de manos", () => {
     expect(situationAt(real, 3).table.pot).toBe(1.56);
     expect(situationAt(h, 3)).toMatchObject({ table: { pot: 300 }, cards: { flop1: parseCard("2c") } });
   });
+});
+
+it("solo relee una zona cuando cambia alguno de sus píxeles", () => {
+  // El mismo fotograma se reescribe encima, como hace la lectura con FFmpeg.
+  const px: Pixels = { data: new Uint8ClampedArray(4 * 20 * 10), width: 20, height: 10 };
+  const [a, b] = [{ x: 2, y: 1, width: 5, height: 4 }, { x: 7, y: 1, width: 5, height: 4 }];
+  const memo = new Memo();
+  let reads = 0;
+  const look = () => [a, b].map((zone) => memo.read(px, zone, () => ++reads));
+  const paint = (x: number, y: number, v: number) => (px.data[4 * (y * px.width + x) + 1] = v);
+  expect(look()).toEqual([1, 2]);
+  expect(look()).toEqual([1, 2]);
+  paint(6, 4, 1);
+  expect(look()).toEqual([3, 2]);
+  paint(1, 1, 9);
+  paint(12, 4, 9);
+  paint(7, 5, 9);
+  expect(look()).toEqual([3, 2]);
+  paint(7, 1, 1);
+  paint(11, 4, 1);
+  expect(look()).toEqual([3, 4]);
+  // Volver a lo de antes también es un cambio.
+  paint(6, 4, 0);
+  expect(look()).toEqual([5, 4]);
 });
 
 it("reconstruye una mano completa desde píxeles, con reparto apilado", () => {
