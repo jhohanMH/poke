@@ -17,7 +17,7 @@ export class Thinker {
   private queue: Promise<unknown> = Promise.resolve();
   private asked = { aborted: false };
 
-  /** `most` limita las vueltas de cada cálculo: con menos hay menos cifras, no peores. */
+  /** `most` limita las vueltas de cada cálculo: sirve para elegir jugada, pero entonces no hay cifras. */
   constructor(private readonly open: () => readonly Arm[] = openArms, private readonly most?: number) {}
 
   /** De una en una: los workers solo guardan una situación. */

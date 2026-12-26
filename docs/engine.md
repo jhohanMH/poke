@@ -29,7 +29,9 @@ Mismo algoritmo, percentil 50 en ms:
 **Decisión para la equity: TypeScript.** Cumple el límite de 40 ms con holgura. SIMD no aporta: WebAssembly no puede consultar tablas en paralelo.
 **Cuándo cambiar:** si el flop exacto supera 100 ms (p95) en un Android real. El prototipo está en `bench/wasm/`.
 
-**Decisión para el solver: Rust y WebAssembly con SIMD.** Aquí el trabajo es sumar y multiplicar columnas de números, que SIMD hace de cuatro en cuatro. En TypeScript, un flop con todas las cartas de turn costaba unos 50 s y se resolvía con una muestra que fallaba hasta un 10 % del bote. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly: ni `eval` ni conexiones. El binario (255 KB) va dentro del código, en `src/solver/engine-binary.ts`; `npm run engine` lo regenera y CI comprueba que corresponde a `engine/`.
+**Decisión para el solver: Rust y WebAssembly con SIMD.** Aquí el trabajo es sumar y multiplicar columnas de números, que SIMD hace de cuatro en cuatro. En TypeScript, un flop con todas las cartas de turn costaba unos 50 s y se resolvía con una muestra que fallaba hasta un 10 % del bote. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly: ni `eval` ni conexiones. El binario (unos 325 KB) va dentro del código, en `src/solver/engine-binary.ts`; `npm run engine` lo regenera y CI comprueba que corresponde a `engine/`.
+
+Dónde se va el tiempo de una vuelta en el flop, medido con el motor en un solo hilo: entre la mitad y dos tercios, en recorrer los rivers; casi todo el resto, en repartir cada bote según la equity de cada mano, que es multiplicar una matriz de hasta 1.214 por 914 manos por el alcance del rival en cada línea. Ese reparto se hace con enteros de 16 bits y por franjas: ocho productos por instrucción y la matriz se trae de memoria una sola vez. Con decimales y a saltos, cada vuelta tardaba entre un 20 y un 45 % más.
 
 ## Equity
 
@@ -41,4 +43,4 @@ Mismo algoritmo, percentil 50 en ms:
 
 - **All-in o fold mano a mano:** equilibrio calculado aquí por juego ficticio, explotable en menos de 0,0002 ciegas respecto a la matriz de equity estimada (100.000 repartos por enfrentamiento). A 10 ciegas: 58,3 % de all-in y 37,3 % de pago. Contrastado con 15 umbrales de [HoldemResources](https://www.holdemresources.net/hune). Solo vale para ese juego: dos jugadores, sin ante ni ICM.
 - **Mejor porcentaje y rango escrito:** parámetros para suponer rivales. No son GTO.
-- **Aperturas 6-max:** no incluidas. Hay conjuntos públicos con licencia abierta, pero sin un solver comprobable detrás.
+- **Abrir, pagar, resubir y defender:** nueve mesas de 8 jugadores resueltas aquí; ver `docs/preflop.md`. No se copió ningún conjunto público: los que hay con licencia abierta no traen un solver comprobable detrás.

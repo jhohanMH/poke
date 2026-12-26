@@ -6,6 +6,7 @@ const createSolverWorker = () => new Worker(new URL("./solver.worker.ts", import
 
 /** Un worker que atiende las peticiones de una en una, en orden. */
 class RemoteArm implements Arm {
+  speed = 1;
   private readonly waiting: { resolve: (x: never) => void; reject: (e: Error) => void }[] = [];
   constructor(private readonly worker: Worker) {
     worker.onmessage = ({ data }: MessageEvent<SolverResponse>) => {

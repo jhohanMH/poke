@@ -118,7 +118,7 @@ export function ReviewAll({ hands, startedAt, onDone }: { hands: readonly HandRe
           )}
           <button type="button" className={`min-h-12 rounded-xl font-semibold ${found ? "bg-felt text-accent" : "bg-accent text-felt"}`} onClick={() => void start()}>{found ? "Revisarlas otra vez" : "Revisar todas mis decisiones"}</button>
           {found && startedAt !== null && found.length > 0 && <button type="button" className="min-h-12 rounded-xl bg-accent font-semibold text-felt" onClick={onDone}>Ver mis fugas</button>}
-          {!found && <p className="text-xs leading-relaxed text-muted">Compara cada jugada tuya con la mejor y apunta lo que cuesta. Las de después del flop tardan unos segundos cada una.</p>}
+          {!found && <p className="text-xs leading-relaxed text-muted">Compara cada jugada tuya con la mejor y apunta lo que cuesta. Las de turn y river tardan unos segundos; las del flop, uno o dos minutos cada una. Puedes parar cuando quieras.</p>}
         </>
       )}
     </section>

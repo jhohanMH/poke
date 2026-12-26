@@ -38,7 +38,7 @@ export function nodeArms(count: number): Arm[] {
       waiting.push(resolve as (x: never) => void);
       worker.postMessage(message);
     });
-    return { load: (x) => ask<void>({ type: "load", x }), plan: (x) => ask<void>({ type: "plan", x }), step: (x) => ask<Reply>({ type: "step", x }), report: () => ask<Float32Array>({ type: "report" }), stop: () => void worker.terminate() } satisfies Arm;
+    return { speed: 1, load: (x) => ask<void>({ type: "load", x }), plan: (x) => ask<void>({ type: "plan", x }), step: (x) => ask<Reply>({ type: "step", x }), report: () => ask<Float32Array>({ type: "report" }), stop: () => void worker.terminate() } satisfies Arm;
   });
 }
 if (!isMainThread && workerData === "arm") {

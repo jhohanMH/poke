@@ -4,7 +4,7 @@ import { parseCards } from "@/shared/cards";
 import { effortFor } from "@/solver/effort";
 import { AVERAGE } from "@/solver/engine";
 import type { Menu, Situation, Solution } from "@/solver/situation";
-import { LocalArm, solve, type Arm } from "@/solver/solve";
+import { LocalArm, solve, split, type Arm, type Load, type Step } from "@/solver/solve";
 import { Thinker } from "@/solver/thinker";
 import { follow, judge } from "@/solver/verdict";
 import { toHands } from "@/strategy/matchup";
@@ -79,11 +79,52 @@ describe("motor en WebAssembly", () => {
     expect(Math.abs(value(fast) - value(s)) / 10).toBeLessThan(0.01);
   }, 60_000);
 
-  it("repartido entre varios da lo mismo que en uno solo", async () => {
+  it("repartido entre los que sea da lo mismo, bit a bit", async () => {
+    // Si no, lo que comprueba el arnés con cuatro workers no sería lo que calcula un móvil con tres.
+    const turn = situation("Kh 9h 4s 7c", "KQ,KJ,99,T8s,86s,AQs", "AK,KT,A9s,65s,JTs,44", 10, 30, [menu([0.66]), menu([0.66])]);
+    const flop = { ...situation("Kh 9h 4s", "KQ,KJ,99,T8s,86s,AQs", "AK,KT,A9s,65s,JTs,44", 1234.5, 5000, [menu([0.66]), menu([0.66]), menu([0.66])]), rivers: 4, buckets: 16 };
+    for (const [input, iterations] of [[turn, 40], [flop, 20]] as const) {
+      const one = await solve(arms(1), input, { iterations });
+      for (const n of [2, 3, 4, 7]) {
+        const many = await solve(arms(n), input, { iterations });
+        expect(many.error).toBe(one.error);
+        for (const [node, d] of one.decisions) {
+          const other = many.decisions.get(node)!;
+          expect([other.play, other.ev, other.doubt, other.reach]).toEqual([d.play, d.ev, d.doubt, d.reach]);
+        }
+      }
+    }
+  }, 30_000);
+
+  it("reparte según la velocidad de cada worker, y el resultado no cambia", async () => {
+    class Lame extends LocalArm {
+      parts: number[] = [];
+      constructor(private readonly times: number) {
+        super();
+      }
+      override async load(job: Load) {
+        this.parts.push(job.to - job.from);
+        return super.load(job);
+      }
+      override async step(step: Step) {
+        const r = await super.step(step);
+        // Como si todos hicieran el mismo trabajo por ms, salvo el lento.
+        return { ...r, ms: 100 * this.times * this.parts.at(-1)! };
+      }
+    }
     const input = situation("Kh 9h 4s 7c", "KQ,KJ,99,T8s,86s,AQs", "AK,KT,A9s,65s,JTs,44", 10, 30, [menu([0.66]), menu([0.66])]);
-    const [one, three] = [await solve(arms(1), input, { iterations: 40 }), await solve(arms(3), input, { iterations: 40 })];
-    expect(three.error).toBeCloseTo(one.error, 3);
-    for (const [node, d] of one.decisions) d.play.forEach((p, m) => p.forEach((x, i) => expect(three.decisions.get(node)!.play[m][i]).toBeCloseTo(x, 1)));
+    const one = await solve(arms(1), input, { iterations: 40 });
+    const team = [new Lame(1), new Lame(4), new Lame(1)];
+    const many = await solve(team, input, { iterations: 40 });
+    expect(team.map((a) => a.parts[0])).toEqual([expect.closeTo(1 / 3, 9), expect.closeTo(1 / 3, 9), expect.closeTo(1 / 3, 9)]);
+    // Cuatro veces más lento: un cuarto del trabajo que los otros. Y lo recuerda para la próxima.
+    expect(team.map((a) => a.parts[1])).toEqual([expect.closeTo(4 / 9, 9), expect.closeTo(1 / 9, 9), expect.closeTo(4 / 9, 9)]);
+    expect(team.map((a) => a.speed)).toEqual([1, 0.25, 1].map((x) => expect.closeTo(x, 9)));
+    expect(many.error).toBe(one.error);
+    for (const [node, d] of one.decisions) expect(many.decisions.get(node)!.ev).toEqual(d.ev);
+    await solve(team, input, { iterations: 40 });
+    expect(team.map((a) => a.parts.length)).toEqual([3, 3, 3]);
+    expect(split(team).map(({ from, to }) => to - from)).toEqual([4 / 9, 1 / 9, 4 / 9].map((x) => expect.closeTo(x, 9)));
   });
 
   it("mete en el árbol el importe exacto que se apostó y respeta quién llevaba la iniciativa", async () => {

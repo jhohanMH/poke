@@ -64,7 +64,7 @@ export interface Solution {
   rough: boolean;
   /** Si se agruparon manos (`thin.ts`): para quién se hizo y qué mano representa a cada una. */
   thin: { hero: number; reps: Thin["reps"] } | null;
-  /** No dio tiempo a todas las vueltas previstas. */
+  /** No dio tiempo a todas las vueltas previstas: no hay cifras. */
   cut: boolean;
   /** Se ha resuelto dos veces para ver qué cifras aguantan. */
   stress: boolean;

@@ -9,8 +9,8 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Comandos
 
 - `npm run dev`: desarrollo (la cámara exige HTTPS o `localhost`; para probar en el móvil, `npm run dev -- --experimental-https`)
-- `npm run build`: valida el EV (unos 8 minutos) y genera `out/`. **Falla si una sola cifra se aparta más de un 2 % del bote.** Para compilar sin validar mientras se trabaja: `npx next build && node scripts/precache.mjs`
-- `npm run validate`: solo el arnés; con nombres de situaciones, solo esas
+- `npm run build`: exige el EV validado y genera `out/`. **Falla si una sola cifra se aparta más de un 2 % del bote.** Si el motor, los menús, los límites o las situaciones han cambiado desde `validation/report.json`, repite el examen (unos 25 minutos con 4 núcleos; en Vercel no cabría en su límite de 45). Para compilar sin validar mientras se trabaja: `npx next build && node scripts/precache.mjs`
+- `npm run validate -- --write`: pasa el arnés entero y guarda el informe con su huella. **Obligatorio antes de subir un cambio en `src/solver/` o `engine/`.** Con nombres de situaciones, solo esas
 - `npm run engine`: recompila `engine/` y actualiza `src/solver/engine-binary.ts`. Necesita Rust
 - `npm run typecheck`, `npm run lint`, `npm test`: deben pasar antes de cada commit
 - `npm run test:browser`: integración en Chromium; necesita `npm run build` antes y FFmpeg
@@ -31,7 +31,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 
 ## Decisiones de arquitectura
 
-- **Workers:** `vision`, `engine` y `strategy` son independientes: un fotograma lento no retrasa un cálculo ni al revés. `strategy` abre hasta cuatro `solver`, que suman resultados en cada media vuelta. Para cancelar un análisis se apaga su worker.
+- **Workers:** `vision`, `engine` y `strategy` son independientes: un fotograma lento no retrasa un cálculo ni al revés. `strategy` abre hasta cuatro `solver`, que se reparten las cartas según lo rápido que va cada uno y suman resultados en cada media vuelta. Para cancelar un análisis se apaga su worker.
 - **Grabaciones:** WebCodecs dentro del worker (mediabunny) → `OffscreenCanvas` → mosaico de 896x224 con las 7 cartas, el bote y el stack, a 10 lecturas por segundo, y otro de 342x981 con los asientos, a 5.
 - **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
 - **Dos respuestas:** primero la jugada, sin cifra, en menos de 1,5 s; después la cuenta completa en el mismo sitio. La primera agrupa las manos que se juegan igual (`solver/thin.ts`) y deja la mía aparte; nunca da cifras. Si otra jugada vale lo mismo no se cambia lo dicho; si gana, se avisa.
@@ -40,6 +40,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Confianza por carta:** parte de los fotogramas en los que se leyó esa carta, con la regla de Laplace. Por debajo del 90 % se marca, y la mano no se analiza hasta que el usuario la confirme. Una carta tapada no es un hueco vacío.
 - **Estrategia:** la cifra sale de la solución. Lo visto del rival no mueve ningún EV: dice con qué probabilidad ya pasó del umbral en el que otra jugada es mejor. Supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
 - **Solver:** CFR con descuento en Rust, todas las líneas de river a la vez por carriles SIMD, y temblor que se apaga para elegir el equilibrio robusto. Validación en `docs/validation.md`.
+- **La misma cuenta en todas partes:** el resultado es idéntico, bit a bit, con cualquier número de workers y cualquier reparto. Lo garantiza que cada carta aporte enteros (`Solver::open`). No meter nada que lo rompa, como instrucciones SIMD relajadas o sumas en coma flotante entre workers: el arnés dejaría de examinar lo que calcula el móvil.
 - **Explicaciones:** cada frase sale de un número del análisis. Primera persona, sin tono de manual ni relleno; `tests/voice.test.ts` lo vigila.
 - **Lo que no se integra** se anota con su motivo en `docs/proposals.md`.
 - **Cámara (pendiente):** `requestVideoFrameCallback` → `createImageBitmap` → transferencia al worker. Como máximo un fotograma en vuelo.
@@ -71,7 +72,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 | Lectura de un fotograma (cartas, importes y, uno de cada dos, asientos) | 15 ms |
 | Equity, 10.000 iteraciones | 40 ms |
 | Qué jugada es mejor, en flop, turn o river, desde el toque | 1,5 s; si se pasa, se dice en pantalla |
-| La cifra, para estudiar | River 5 s, turn 15 s; el flop, un minuto o más con rangos anchos |
+| La cifra, para estudiar | River 5 s, turn 15 s; el flop, de medio minuto a dos minutos según lo anchos que sean los rangos |
 | Toque manual → decisión en pantalla | 100 ms |
 | Vista de cámara | 60 FPS |
 
@@ -146,7 +147,7 @@ src/
 └── components/               calculadora, grabaciones, diagnóstico; strategy/ análisis y rival; preflop/ tablas y práctica; live/ modo en vivo; leaks/ fugas
 engine/                       solver en Rust; preflop.rs la mesa preflop; bin/ referencias y tablas preflop
 validation/                   situaciones, soluciones exactas e informe del arnés
-scripts/                      validar EV, referencias, tablas preflop, push/fold, plantillas, evaluación, precache, HTML portátil
+scripts/                      validar EV y su huella (lib/seal.ts), referencias, tablas preflop, push/fold, plantillas, evaluación, precache, HTML portátil
 bench/                        rendimiento del motor de equity
 tests/                        unitarias; browser/ usa Chromium; reference-solver.ts contrasta el motor
 ```
@@ -162,7 +163,7 @@ tests/                        unitarias; browser/ usa Chromium; reference-solver
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
-| 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
+| 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla. Será en un Galaxy A56 5G: 4 núcleos rápidos y 4 lentos, pantalla de 1080x2340. El modo en vivo se prueba a 360x660, lo más justo que da esa pantalla |
 | 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención; falta medir en Android |
 | 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s y registro de fugas; falta probarlo en Android |
 

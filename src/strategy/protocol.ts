@@ -80,9 +80,12 @@ export type StrategyStep = Parameters<Progress>[0] | { label: "mesa"; done: numb
 export type StrategyResponse =
   | { type: "ready" }
   | { type: "progress"; step: StrategyStep }
-  /** `final` es falso en la primera respuesta, que aún no lleva cifras. */
-  | { type: "spot"; id: number; study: Study; beliefs: Beliefs; elapsedMs: number; final: boolean }
-  | { type: "live"; id: number; answer: LiveAnswer; elapsedMs: number; final: boolean }
+  /**
+   * `final` es falso en la primera respuesta, que aún no lleva cifras. `failed`: la cuenta completa no cabe en este
+   * dispositivo y se repite la primera.
+   */
+  | { type: "spot"; id: number; study: Study; beliefs: Beliefs; elapsedMs: number; final: boolean; failed?: boolean }
+  | { type: "live"; id: number; answer: LiveAnswer; elapsedMs: number; final: boolean; failed?: boolean }
   | { type: "table"; id: number; solution: TableSolution; elapsedMs: number }
   | { type: "preflop"; id: number; table: PreflopTable; elapsedMs: number }
   | { type: "benchmark"; result: StrategyBenchmark }

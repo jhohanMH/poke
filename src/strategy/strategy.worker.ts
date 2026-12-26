@@ -54,23 +54,35 @@ async function show(s: Session, next: ReturnType<Session["deal"]>) {
 /** Lo que queda de un plazo que empezó con la pregunta: antes de contestar hay que esperar a que se detenga lo anterior. */
 const left = (budget: number, began: number) => Math.max(250, budget - (performance.now() - began));
 
+/** Si la cuenta completa no puede terminar, por ejemplo por falta de memoria, vale más la jugada ya dicha que un error. */
+async function unlessItFails<T>(work: Promise<T>): Promise<T | null> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof Aborted) throw error;
+    return null;
+  }
+}
+
 async function answer(data: Exclude<StrategyRequest, { type: "abort" | "warm" }>, began: number) {
   try {
     switch (data.type) {
       case "spot": {
-        if (data.quick !== undefined) {
-          const first = await studySpot(data.spot, { pace: "rough", budget: left(data.quick, began) });
-          post({ type: "spot", id: data.id, ...first, elapsedMs: performance.now() - began, final: false });
+        if (data.quick === undefined) {
+          post({ type: "spot", id: data.id, ...(await studySpot(data.spot, {})), elapsedMs: performance.now() - began, final: true });
+          return;
         }
-        const done = await studySpot(data.spot, {});
-        post({ type: "spot", id: data.id, ...done, elapsedMs: performance.now() - began, final: true });
+        const first = await studySpot(data.spot, { pace: "rough", budget: left(data.quick, began) });
+        post({ type: "spot", id: data.id, ...first, elapsedMs: performance.now() - began, final: false });
+        const done = await unlessItFails(studySpot(data.spot, {}));
+        post({ type: "spot", id: data.id, ...(done ?? first), elapsedMs: performance.now() - began, final: true, failed: !done });
         return;
       }
       case "live": {
         const first = await planLive(data.ask, { pace: "rough", budget: left(data.quick, began) });
         post({ type: "live", id: data.id, answer: first, elapsedMs: performance.now() - began, final: false });
-        const done = await planLive(data.ask, {}, first);
-        post({ type: "live", id: data.id, answer: done, elapsedMs: performance.now() - began, final: true });
+        const done = await unlessItFails(planLive(data.ask, {}, first));
+        post({ type: "live", id: data.id, answer: done ?? first, elapsedMs: performance.now() - began, final: true, failed: !done });
         return;
       }
       case "table":

@@ -29,11 +29,11 @@ En la app no hay ningún modelo de lenguaje. La redacción es código: recibe la
 
 | Motivo | Regla | Por qué |
 | --- | --- | --- |
-| La jugada casi no se usa | El equilibrio llega a ella menos de un 10 % en turn y river o un 20 % en el flop; si esta mano no la usa, un 15 % en el turn y un 20 % en las demás | El equilibrio no fija ahí una respuesta única: dos soluciones igual de buenas dan números distintos |
-| No se ha asentado | Lo que se mueve el EV al final del cálculo, o entre dos formas de medirlo, más una parte del error global, pasa del 0,35 % del bote en el river, 0,5 % en el turn o 0,65 % en el flop | Aún no es un resultado. Si el cálculo se corta por tiempo, el turn pide un 0,2 % y las otras calles no dan cifra |
+| La jugada casi no se usa | El equilibrio llega a ella menos de un 13 % en turn y river o un 20 % en el flop; si esta mano no la usa nunca, un 25 % en las tres calles | El equilibrio no fija ahí una respuesta única: dos soluciones igual de buenas dan números distintos |
+| No se ha asentado | Lo que se mueve el EV al final del cálculo, o entre dos formas de medirlo, pasa del 0,35 % del bote en el river, 0,5 % en el turn o 0,4 % en el flop. Se le suma una parte del error global, mayor cuanto menos se llega a esa decisión | Aún no es un resultado. Un cálculo cortado por tiempo no da ninguna cifra |
 | Es frágil | En el river, resuelto dos veces por caminos distintos, cambia más de un 0,5 % del bote | Hay varias soluciones igual de buenas en las que esa mano vale distinto |
 | Rango muy corto | A un rango le quedan menos de 60 manos antes del river: casi solo botes de 4-bet | Se sabe qué hace el conjunto de los AK, no cada uno |
-| Vale varios botes | Más de 1 bote en el flop, 2 en el turn o 1,5 en el river | El veredicto es claro; cuánto se cobra depende de detalles que bailan |
+| Vale varios botes | Más de 1 bote en el flop o de 1,5 en turn y river | El veredicto es claro; cuánto se cobra depende de detalles que bailan |
 | La línea no existe | Alguna acción se hace menos de un 5 % | Los rangos que salen de ella valen poco. Por debajo del 2 % tampoco se sugiere jugada |
 | Hay premios y no llega para pagar | La equity queda por debajo de la que pide el ICM en el river | La solución está en fichas: se corrige la jugada, no la cifra |
 
@@ -46,10 +46,11 @@ Sin cifra quedan el rango, la mesa, los bloqueadores, el precio exacto y la equi
 - **CFR con descuento** sobre rangos de hasta 1326 combinaciones, con eliminación exacta de cartas.
 - **Carriles:** en cada mesa completa se resuelven a la vez todas las líneas de apuestas, porque comparten el orden de las manos. Es lo que hace posible el flop.
 - **Turn y river:** todas las cartas, cada mano por separado.
-- **Flop:** todas las cartas de turn y 16 de river por cada una. El reparto del bote sin apuestas se calcula con las 48; la muestra solo estima lo que añaden las apuestas, y se corrige según las veces que cada mano acaba en cada franja de fuerza. En el river las manos se juntan en 128 grupos, ordenadas por fuerza y por lo que bloquean.
-- **Varios workers:** cada uno lleva unas cartas; en cada media vuelta suman resultados. No necesita memoria compartida.
-
-- **Temblor que se apaga:** al principio un 2 % de cada decisión se juega al azar, y va bajando hasta casi nada. Muchas situaciones tienen infinitos equilibrios igual de buenos en los que una misma mano vale cosas distintas; el temblor deja en pie el que también juega bien donde casi nadie llega. Con él, el river pasó de 261 cifras fuera de tolerancia a ninguna con las mismas vueltas, y el turn necesita la mitad.
+- **Flop:** todas las cartas de turn y, por cada una, **todos los rivers que no completan color**. Son 13 clases: un K♣, un K♥ y un K♠ se juegan igual si con esos palos ya no puede haber color, así que se resuelven juntos, y cada mano cuenta solo los que no lleva. Los rivers de un palo que aún puede ligar se sortean: siete si el flop ya traía dos de ese palo, tres si lo ha puesto en juego el turn. El reparto del bote sin apuestas se calcula siempre con las 48 cartas; el sorteo solo estima lo que añaden las apuestas en esos rivers, y se corrige según las veces que cada mano acaba en cada franja de fuerza.
+- **Grupos:** en el river de un flop las manos se juntan en 256 grupos, ordenadas por fuerza y por lo que bloquean. Cada una pesa en su grupo por lo que de verdad llega por esa línea.
+- **Varios workers:** cada uno lleva unas cartas; en cada media vuelta suman resultados. No necesita memoria compartida. Lo que aporta cada carta se redondea a un múltiplo de una unidad diminuta, y sumar enteros es exacto en cualquier orden: con uno, tres o cuatro workers sale lo mismo, bit a bit.
+- **A cada uno según su velocidad.** En un móvil unos núcleos van varias veces más rápido que otros, y a partes iguales todos esperan al más lento. Se mide lo que tarda cada uno y se reparten las cartas en proporción. Con dos workers frenados a propósito a un tercio, el veredicto rápido bajó de 2,4 a 0,9 s.
+- **Temblor que se apaga:** al principio un 2 % de cada decisión se juega al azar, y va bajando hasta casi nada. Muchas situaciones tienen infinitos equilibrios igual de buenos en los que una misma mano vale cosas distintas; el temblor deja en pie el que también juega bien donde casi nadie llega. Con él, el river pasó de 261 cifras fuera de tolerancia a ninguna con las mismas vueltas.
 
 El calendario de descuento importa más de lo que parece. Varias combinaciones convergían antes, pero a mitad del cálculo el error de algunas situaciones se disparaba de golpe. La elegida no lo hace en ninguna de las doce probadas.
 
@@ -64,11 +65,11 @@ Lo que hace posible el primero es agrupar manos (`src/solver/thin.ts`). El coste
 
 | Calle | Veredicto rápido | Cuenta completa |
 | --- | --- | --- |
-| Flop | 60 vueltas, manos agrupadas: 0,8 a 1,0 s | 250 vueltas: 10 a 25 s en un bote resubido o contra un puesto temprano; 50 a 70 s con los rangos más anchos |
-| Turn | 60 vueltas, manos agrupadas: 0,3 a 0,5 s | 400 vueltas: 4 a 7 s |
-| River | 300 vueltas, todas las manos: 0,3 a 0,4 s | 1.600, dos veces: 3 s |
+| Flop | 60 vueltas, manos agrupadas: 0,7 a 0,9 s | 400 vueltas: alrededor de medio minuto en un bote resubido, minuto y medio en botón contra ciega grande y más de dos en el cruce más ancho, las ciegas sin subir. La pantalla dice cuánto falta |
+| Turn | 60 vueltas, manos agrupadas: 0,2 a 0,5 s | 600 vueltas: 5 a 8 s |
+| River | 300 vueltas, todas las manos: 0,3 s | 1.600, dos veces: 3 s |
 
-Medido en Chromium, desde el toque hasta la pantalla, con 4 núcleos de un Xeon a 2,1 GHz y el cruce más caro (botón contra ciega grande con 40 ciegas). Dejando un solo núcleo para todo el navegador, el veredicto rápido tarda entre 1,2 y 1,9 s en el flop y menos de 1,4 en el resto: si no caben las 60 vueltas se dan menos, hasta un mínimo de 20. Lo que cuesta hacerle caso se mide en cada compilación (`docs/validation.md`). **Falta medir en Android.** Si pasa de 1,5 s, la app lo dice en pantalla.
+Medido en Chromium, desde el toque hasta la pantalla, con 4 núcleos de un Xeon a 2,1 GHz y el cruce más caro (botón contra ciega grande con 40 ciegas). Dejando uno o dos núcleos para todo el navegador, el veredicto rápido tarda entre 1,0 y 1,6 s en el flop y hasta 1,2 en el resto: si no caben las 60 vueltas se dan menos, hasta un mínimo de 20. Lo que cuesta hacerle caso se mide en cada compilación (`docs/validation.md`). **Falta medir en Android.** Si pasa de 1,5 s, la app lo dice en pantalla.
 
 Al pasar de calle no se vuelve a resolver la anterior: se reutiliza su solución si recoge lo que se jugó.
 

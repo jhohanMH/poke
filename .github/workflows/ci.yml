@@ -28,10 +28,29 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: ${{ matrix.run }}
-  browser:
-    name: EV validado, build e integración
+  # Entero, y tiene que dar lo mismo, cifra a cifra, que el informe guardado. Solo se salta si aquí mismo ya se
+  # aprobó exactamente esto: la huella cubre el motor, los menús, los límites, las situaciones y el arnés.
+  ev:
+    name: EV validado
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - id: seal
+        run: echo "seal=$(npx tsx scripts/validate-ev.mts --seal)" >> "$GITHUB_OUTPUT"
+      - id: passed
+        uses: actions/cache@v4
+        with: { path: .ev-passed, key: "ev-${{ steps.seal.outputs.seal }}-${{ hashFiles('validation/report.json') }}" }
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: npm run validate -- --again && touch .ev-passed
+      - run: npm run validate
+  browser:
+    name: Build e integración
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

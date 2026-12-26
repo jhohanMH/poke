@@ -46,17 +46,80 @@ pub fn orbits(board: &[u8], suits: &[Suits]) -> Vec<(u8, Vec<usize>)> {
     out
 }
 
-/// Elige `count` rivers por turn. Cada turn ve los cuatro palos y casi todos los rangos en su justa
-/// proporción, cada carta sale de river las mismas veces, y una misma pareja de cartas no se repite
-/// en los dos órdenes: así la muestra cubre el doble de mesas finales distintas.
-pub fn sample(flop: &[u8], turns: &[(u8, Vec<usize>)], suits: &[Suits], count: usize, seed: u64) -> Vec<Vec<u8>> {
+/// Un river de los que se recorren por cada turn.
+#[derive(Clone, Debug)]
+pub struct Drawn {
+    /// Cartas que se juegan igual y se resuelven juntas.
+    pub cards: Vec<u8>,
+    /// A cuántas de las 48 posibles representa.
+    pub weight: f64,
+    /// Sale por sorteo, en nombre de otras que no están.
+    pub drawn: bool,
+}
+
+/// Con al menos tantos rivers por turn se recorren todos los que no completan color, y el sorteo queda para el resto.
+const WHOLE: usize = 16;
+/// Rivers sorteados del palo que el turn ha puesto en juego: solo liga quien ya llevaba dos cartas suyas.
+const BACKDOOR: usize = 3;
+
+/// Elige unos `count` rivers por turn.
+///
+/// Dos cartas del mismo rango se juegan igual si con ninguno de sus palos puede haber ya color: se resuelven
+/// juntas, y las trece clases cubren todos esos rivers sin azar. Solo se sortean los de los palos que aún pueden
+/// ligar, uno por tramo de rangos: casi todos, del palo que ya estaba en el flop, que es el que decide. Sorteando un palo de cada rango, a cada mano le tocaba o no su carta según la
+/// suerte, su turn se aprovechaba de ello, y unas dobles parejas salían un 3 % del bote por encima de lo que valen.
+pub fn sample(flop: &[u8], turns: &[(u8, Vec<usize>)], suits: &[Suits], count: usize, seed: u64) -> Vec<Vec<Drawn>> {
+    if !(WHOLE..48).contains(&count) {
+        let each = |c: &u8| Drawn { cards: vec![*c], weight: 48.0 / count.min(48) as f64, drawn: count < 48 };
+        return scatter(flop, turns, suits, count, seed).iter().map(|l| l.iter().map(each).collect()).collect();
+    }
+    let mut random = generator(seed);
+    turns
+        .iter()
+        .map(|(t, _)| {
+            let board = [flop, &[*t]].concat();
+            let live = |s: u8| board.iter().filter(|c| **c & 3 == s).count() >= 2;
+            let left = cards_left(&board);
+            let mut out: Vec<Drawn> = (0..13)
+                .map(|r| left.iter().copied().filter(|c| c >> 2 == r && !live(c & 3)).collect::<Vec<u8>>())
+                .filter(|cards| !cards.is_empty())
+                .map(|cards| Drawn { weight: cards.len() as f64, cards, drawn: false })
+                .collect();
+            let main = |s: u8| flop.iter().filter(|c| **c & 3 == s).count() >= 2;
+            let both = (0..4).any(main) && (0..4).any(|s| live(s) && !main(s));
+            for s in (0..4).filter(|s| live(*s)) {
+                let cards: Vec<u8> = left.iter().copied().filter(|c| c & 3 == s).collect();
+                let picks = match (main(s), both) {
+                    (true, true) => count - 13 - (BACKDOOR - 1),
+                    (true, false) => count - 13,
+                    (false, true) => BACKDOOR - 1,
+                    (false, false) => BACKDOOR,
+                };
+                for k in 0..picks {
+                    let (from, to) = (cards.len() * k / picks, cards.len() * (k + 1) / picks);
+                    out.push(Drawn { cards: vec![cards[from + random(to - from)]], weight: (to - from) as f64, drawn: true });
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+fn generator(seed: u64) -> impl FnMut(usize) -> usize {
     let mut seed = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(2 * seed + 1);
-    let mut random = |n: usize| {
+    move |n: usize| {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         (seed % n as u64) as usize
-    };
+    }
+}
+
+/// Una muestra corta de rivers sueltos. Cada turn ve los cuatro palos y casi todos los rangos en su justa
+/// proporción, cada carta sale de river las mismas veces, y una misma pareja de cartas no se repite
+/// en los dos órdenes: así la muestra cubre el doble de mesas finales distintas.
+fn scatter(flop: &[u8], turns: &[(u8, Vec<usize>)], suits: &[Suits], count: usize, seed: u64) -> Vec<Vec<u8>> {
+    let mut random = generator(seed);
     let left: Vec<Vec<u8>> = turns.iter().map(|(t, _)| cards_left(&[flop, &[*t]].concat())).collect();
     let count = count.min(48);
     if count == 48 {
@@ -142,11 +205,11 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_balanced() {
+    fn short_samples_are_balanced() {
         let b = parse_cards("Ks7d2c").unwrap();
         let g = symmetries(&b);
         let t = orbits(&b, &g);
-        let s = sample(&b, &t, &g, 12, 0);
+        let s: Vec<Vec<u8>> = sample(&b, &t, &g, 12, 0).iter().map(|l| l.iter().map(|x| x.cards[0]).collect()).collect();
         for ((turn, _), rivers) in t.iter().zip(&s) {
             let mut r = rivers.clone();
             r.sort();
@@ -165,5 +228,36 @@ mod tests {
             }
         }
         assert!(twice < 40, "{twice}");
+    }
+
+    #[test]
+    fn covers_every_river_that_cannot_make_a_flush() {
+        for flop in ["Ks7d2c", "Ks7s2c", "Ks7s2s", "KsKd2c"] {
+            let b = parse_cards(flop).unwrap();
+            let g = symmetries(&b);
+            let t = orbits(&b, &g);
+            for ((turn, _), rivers) in t.iter().zip(sample(&b, &t, &g, 20, 0)) {
+                let board = [&b[..], &[*turn]].concat();
+                let live = |c: u8| board.iter().filter(|x| **x & 3 == c & 3).count() >= 2;
+                let left = cards_left(&board);
+                let drawn = rivers.iter().filter(|x| x.drawn).count();
+                let suited = (0..4).any(|s| b.iter().filter(|c| **c & 3 == s).count() >= 2);
+                assert_eq!(drawn, if suited { 7 } else if (0..4).any(live) { 3 } else { 0 });
+                assert_eq!(rivers.len() - drawn, 13);
+                assert!((rivers.iter().map(|x| x.weight).sum::<f64>() - 48.0).abs() < 1e-9);
+                let mut whole: Vec<u8> = rivers.iter().filter(|x| !x.drawn).flat_map(|x| x.cards.clone()).collect();
+                whole.sort();
+                assert_eq!(whole, left.iter().copied().filter(|c| !live(*c)).collect::<Vec<u8>>());
+                for x in rivers.iter() {
+                    assert!(x.cards.iter().all(|c| c >> 2 == x.cards[0] >> 2 && live(*c) == x.drawn));
+                    assert!(x.drawn || x.weight == x.cards.len() as f64);
+                }
+                for suit in (0..4).filter(|s| live(*s)) {
+                    let mine: Vec<&Drawn> = rivers.iter().filter(|x| x.drawn && x.cards[0] & 3 == suit).collect();
+                    assert!(mine.len() >= 2);
+                    assert_eq!(mine.iter().map(|x| x.weight).sum::<f64>(), left.iter().filter(|c| **c & 3 == suit).count() as f64);
+                }
+            }
+        }
     }
 }

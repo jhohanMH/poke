@@ -128,13 +128,14 @@ it("reproduce la demostración junto a lo leído", async () => {
   expect(line).toMatch(/River \(bote 3\.?450\): Ciega grande apuesta 2\.?300, tú pagas 2\.?300/);
   // Todas las decisiones de una vez; las de la demostración no se anotan.
   await page.getByRole("button", { name: "Revisar todas mis decisiones" }).click();
-  await page.getByTestId("review-result").waitFor({ timeout: 170_000 });
+  // Lleva un flop con la cuenta completa: en un servidor de pruebas lento, varios minutos.
+  await page.getByTestId("review-result").waitFor({ timeout: 480_000 });
   expect(await page.getByTestId("review-result").textContent()).toMatch(/decisi(ón|ones) con cifra.*no se anotan/);
   await page.getByRole("button", { name: "River: pagaste" }).click();
   await page.getByRole("button", { name: "Pensar la jugada" }).click();
-  await page.getByTestId("versus").waitFor({ timeout: 90_000 });
+  await page.getByTestId("versus").waitFor({ timeout: 180_000 });
   expect(await page.getByTestId("reasoning").filter({ visible: true }).textContent()).toContain("Pongo 7,7 para un bote que se queda en 26,8");
-}, 360_000);
+}, 780_000);
 
 it("se puede instalar como aplicación", async () => {
   const cdp = await page.context().newCDPSession(page);

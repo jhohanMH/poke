@@ -3,6 +3,8 @@
 use std::ops::{Add, AddAssign, Mul, Sub};
 
 pub use arch::L;
+/// Enteros que se multiplican de una vez en `dots`.
+pub use arch::W;
 
 #[derive(Clone, Copy)]
 #[repr(transparent)]
@@ -30,11 +32,6 @@ impl V {
         let (a, b) = arch::inverse(self.0);
         (V(a), V(b))
     }
-    /// Los `L` enteros pequeños que empiezan en `x`, como números.
-    #[inline(always)]
-    pub fn widen(x: &[u8; L]) -> V {
-        V(arch::widen(x))
-    }
     pub fn from_array(x: [f32; L]) -> V {
         // SAFETY: los dos tipos son `L` números de 32 bits seguidos.
         unsafe { std::mem::transmute_copy(&x) }
@@ -55,6 +52,15 @@ impl V {
         // SAFETY: igual que en `get`.
         unsafe { *(self as *mut V as *mut f32).add(l) = x }
     }
+}
+
+/// Suma de los productos de `a` por los números de cada carril. `b` va por bloques: `W` del primer carril,
+/// `W` del segundo... Con `a` por debajo de 89 y `b` de 16.384 caben hasta 1.326 parejas.
+#[inline(always)]
+pub fn dots(a: &[u8], b: &[i16]) -> [i32; L] {
+    assert!(a.len() % W == 0 && b.len() == a.len() * L);
+    // SAFETY: justo comprobado, y cada versión lee solo esos números.
+    unsafe { arch::dots(a.as_ptr(), b.as_ptr(), a.len() / W) }
 }
 
 impl Add for V {
@@ -127,9 +133,17 @@ mod arch {
             (_mm512_maskz_mov_ps(some, x), _mm512_maskz_mov_ps(!some, _mm512_set1_ps(1.0)))
         }
     }
+    pub const W: usize = 16;
     #[inline(always)]
-    pub fn widen(x: &[u8; L]) -> R {
-        unsafe { _mm512_cvtepi32_ps(_mm512_cvtepu8_epi32(_mm_loadu_si128(x.as_ptr() as *const __m128i))) }
+    pub unsafe fn dots(a: *const u8, b: *const i16, blocks: usize) -> [i32; L] {
+        let mut sum = [_mm256_setzero_si256(); L];
+        for k in 0..blocks {
+            let x = _mm256_cvtepu8_epi16(_mm_loadu_si128(a.add(k * W) as *const __m128i));
+            for (l, s) in sum.iter_mut().enumerate() {
+                *s = _mm256_add_epi32(*s, _mm256_madd_epi16(x, _mm256_loadu_si256(b.add((k * L + l) * W) as *const __m256i)));
+            }
+        }
+        sum.map(|s| std::mem::transmute::<__m256i, [i32; 8]>(s).iter().sum())
     }
 }
 
@@ -169,10 +183,17 @@ mod arch {
         let one = f32x4_splat(1.0);
         (v128_and(f32x4_div(one, a), some), v128_andnot(one, some))
     }
+    pub const W: usize = 8;
     #[inline(always)]
-    pub fn widen(x: &[u8; L]) -> R {
-        let v = u32x4(x[0] as u32 | (x[1] as u32) << 8 | (x[2] as u32) << 16 | (x[3] as u32) << 24, 0, 0, 0);
-        f32x4_convert_i32x4(u32x4_extend_low_u16x8(u16x8_extend_low_u8x16(v)))
+    pub unsafe fn dots(a: *const u8, b: *const i16, blocks: usize) -> [i32; L] {
+        let mut sum = [i32x4_splat(0); L];
+        for k in 0..blocks {
+            let x = u16x8_load_extend_u8x8(a.add(k * W));
+            for (l, s) in sum.iter_mut().enumerate() {
+                *s = i32x4_add(*s, i32x4_dot_i16x8(x, v128_load(b.add((k * L + l) * W) as *const v128)));
+            }
+        }
+        sum.map(|s| std::mem::transmute::<v128, [i32; 4]>(s).iter().sum())
     }
 }
 
@@ -213,8 +234,17 @@ mod arch {
     pub fn inverse(a: R) -> (R, R) {
         (a.map(|x| if x > 1e-30 { 1.0 / x } else { 0.0 }), a.map(|x| if x > 1e-30 { 0.0 } else { 1.0 }))
     }
+    pub const W: usize = 8;
     #[inline(always)]
-    pub fn widen(x: &[u8; L]) -> R {
-        x.map(|x| x as f32)
+    pub unsafe fn dots(a: *const u8, b: *const i16, blocks: usize) -> [i32; L] {
+        let mut sum = [0; L];
+        for k in 0..blocks {
+            for (l, s) in sum.iter_mut().enumerate() {
+                for i in 0..W {
+                    *s += *a.add(k * W + i) as i32 * *b.add((k * L + l) * W + i) as i32;
+                }
+            }
+        }
+        sum
     }
 }

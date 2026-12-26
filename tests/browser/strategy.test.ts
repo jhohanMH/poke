@@ -70,6 +70,9 @@ it("resuelve mi mesa con premios en el dispositivo", async () => {
 }, 120_000);
 
 it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
+  // El tamaño más justo que da un Galaxy de 1080 de ancho, con la barra de Chrome a la vista.
+  const usual = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 660 });
   await page.getByRole("button", { name: "En vivo" }).click();
   const live = page.getByRole("dialog", { name: "Modo en vivo" });
   expect(await live.textContent()).toContain("donde se permita ayuda");
@@ -77,7 +80,16 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   const tap = async (...cards: string[]) => {
     for (const c of cards) await live.getByRole("button", { name: `${c.slice(0, -1)} de ${SUITS[c.slice(-1)]}`, exact: true }).click();
   };
-  const fits = () => live.evaluate((e) => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]);
+  /** Lo que se sale de la pantalla, y los botones y cartas cuyo contenido no cabe en su caja. */
+  const fits = () => live.evaluate((e) => {
+    const tight = [...e.querySelectorAll("button, [data-testid=live-cards]")].filter((x) => {
+      const text = document.createRange();
+      text.selectNodeContents(x);
+      const [inner, outer] = [text.getBoundingClientRect(), x.getBoundingClientRect()];
+      return inner.width > outer.width + 0.5;
+    });
+    return [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth, ...tight.map((x) => x.textContent)];
+  });
   // Soy el botón mientras no diga otra cosa.
   await tap("As", "Kh");
   expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si nadie ha entradoSube a 2,3/);
@@ -91,7 +103,7 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   expect(await live.getByTestId("live-verdict").textContent()).toMatch(/^(Pasa|Apuesta|Sube|Paga|All-in|Tira)/);
   expect(await live.getByTestId("pace").textContent()).toMatch(/(Jugada en|tardó) \d/);
   expect(await fits()).toEqual([0, 0]);
-  await expect.poll(() => live.getByTestId("pace").textContent(), { timeout: 150_000 }).toContain("Cifras en");
+  await expect.poll(() => live.getByTestId("pace").textContent(), { timeout: 300_000, interval: 500 }).toContain("Cifras en");
   await live.getByRole("button", { name: "Sigue la mano" }).click();
   await live.getByRole("group", { name: "Cómo acabó la calle" }).getByRole("button").first().click();
   await tap("2h");
@@ -101,7 +113,8 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   expect(await live.getByRole("group", { name: "Yo" }).getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("CO");
   await live.getByRole("button", { name: "Salir" }).click();
   expect(await live.count()).toBe(0);
-}, 240_000);
+  await page.setViewportSize(usual);
+}, 420_000);
 
 it("lo decidido queda en el registro de fugas, solo en este dispositivo", async () => {
   await app.section("Fugas").click();

@@ -24,13 +24,17 @@ export interface Effort {
 
 /** Vueltas por calle. Las de `figure` y `rough` son las que mide `scripts/validate-ev.mts`. */
 const TIMES: Readonly<Record<Pace, Readonly<Record<3 | 4 | 5, number>>>> = {
-  figure: { 3: 250, 4: 400, 5: 1600 },
+  figure: { 3: 400, 4: 600, 5: 1600 },
   rough: { 3: 60, 4: 60, 5: 300 },
   past: { 3: 60, 4: 80, 5: 100 },
 };
-/** En un flop: rivers que se recorren por cada turn y grupos de manos en el river. */
+/**
+ * En un flop: rivers que se recorren por cada turn, como mucho, y grupos de manos en el river. Trece bastan para
+ * todos los que no completan color; el resto se reparte entre los que sí. Con 128 grupos, un proyecto de color
+ * salía siempre un 2 % del bote por encima de lo que vale; más vueltas o más rivers no lo arreglaban.
+ */
 const FLOP: Readonly<Record<Pace, { rivers: number; buckets: number }>> = {
-  figure: { rivers: 16, buckets: 128 },
+  figure: { rivers: 20, buckets: 256 },
   rough: { rivers: 2, buckets: 16 },
   past: { rivers: 8, buckets: 64 },
 };

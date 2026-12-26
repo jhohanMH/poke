@@ -10,8 +10,9 @@ interface Exports {
   memory: WebAssembly.Memory;
   input(length: number): number;
   output(): number;
+  lines(): number;
   error(): number;
-  load(horizon: number, share: number, of: number): number;
+  load(horizon: number, from: number, to: number): number;
   plan(horizon: number): void;
   open(me: number, pass: Pass): number;
   close(me: number, pass: Pass): number;
@@ -42,10 +43,10 @@ export class Engine {
     new Float64Array(this.x.memory.buffer, at, input.length).set(input);
   }
 
-  /** Carga una situación con una de cada `of` cartas siguientes, empezando por `share`. */
-  load(input: Float64Array, horizon: number, share = 0, of = 1) {
+  /** Carga una situación con las cartas siguientes que quedan entre `from` y `to`, en fracción de todas. */
+  load(input: Float64Array, horizon: number, from = 0, to = 1) {
     this.write(input);
-    const bad = this.x.load(horizon, share, of);
+    const bad = this.x.load(horizon, from, to);
     if (bad) throw new RangeError(new TextDecoder().decode(new Uint8Array(this.x.memory.buffer, this.x.error(), bad)));
   }
 
@@ -54,14 +55,18 @@ export class Engine {
     this.x.plan(horizon);
   }
 
-  /** Lo que vale cada mano de `me` en cada línea, con las cartas de esta instancia. */
-  open(me: number, pass: Pass): Float32Array {
-    return this.read(this.x.open(me, pass));
+  /**
+   * Lo que vale cada mano de `me` en cada línea, con las cartas de esta instancia. Son enteros en una unidad
+   * diminuta, para que la suma entre instancias sea exacta y no dependa de cuántas haya.
+   */
+  open(me: number, pass: Pass): Float64Array {
+    const length = this.x.open(me, pass);
+    return new Float64Array(this.x.memory.buffer, this.x.lines(), length).slice();
   }
 
   /** Termina la pasada con la suma de lo que devolvieron todas las instancias. Devuelve el valor medio. */
-  close(me: number, pass: Pass, lines: Float32Array): number {
-    new Float32Array(this.x.memory.buffer, this.x.output(), lines.length).set(lines);
+  close(me: number, pass: Pass, lines: Float64Array): number {
+    new Float64Array(this.x.memory.buffer, this.x.lines(), lines.length).set(lines);
     return this.x.close(me, pass);
   }
 

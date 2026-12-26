@@ -50,8 +50,8 @@ export interface Judgement {
 }
 
 /**
- * Cuándo se enseña una cifra. Se fijaron con las situaciones `tuned` de validation/spots.json, resueltas
- * con mucho y con poco esfuerzo, de forma que el límite siga valiendo si un móvil lento corta antes.
+ * Cuándo se enseña una cifra. Se fijaron con las situaciones `tuned` de validation/spots.json, los flops con
+ * dos muestras de rivers cada uno, pidiendo que ninguna pasara del 1,2 % del bote: así queda sitio hasta el 2 %.
  */
 interface Limit {
   /** Con qué frecuencia tiene que llegar el equilibrio hasta la jugada si esta mano la usa… */
@@ -63,16 +63,17 @@ interface Limit {
   unused: number;
   /** Botes que puede valer como mucho. */
   size: number;
-  /** Cuánto puede bailar el número, en botes, sumándole `global` veces el error de la solución entera. */
+  /**
+   * Cuánto puede bailar el número, en botes, sumándole `global` veces el error de la solución partido por lo que
+   * se llega: el mismo error total, concentrado en un rincón por el que se pasa poco, se nota mucho más allí.
+   */
   doubt: number;
   global: number;
-  /** Lo mismo si el cálculo se cortó antes de tiempo. Cero: entonces no hay cifras. */
-  hurry: number;
 }
 const LIMITS: Readonly<Record<3 | 4 | 5, Limit>> = {
-  3: { reach: 0.2, unused: 0.2, size: 1, doubt: 0.0065, global: 0.5, hurry: 0 },
-  4: { reach: 0.1, unused: 0.15, size: 2, doubt: 0.005, global: 5, hurry: 0.002 },
-  5: { reach: 0.1, unused: 0.2, size: 1.5, doubt: 0.0035, global: 20, hurry: 0 },
+  3: { reach: 0.2, unused: 0.25, size: 1, doubt: 0.004, global: 0.2 },
+  4: { reach: 0.13, unused: 0.25, size: 1.5, doubt: 0.005, global: 0.5 },
+  5: { reach: 0.13, unused: 0.25, size: 1.5, doubt: 0.0035, global: 2 },
 };
 /** Botes que puede cambiar una cifra al resolver por segunda vez. */
 const SWAY = 0.005;
@@ -161,8 +162,6 @@ export function judge(s: Solution, node: number, combo: number): Judgement {
   const mine = sum(d.reach) / own;
   const river = board.length === 5;
   const limit = LIMITS[board.length as 3 | 4 | 5];
-  const spread = limit.global * s.error;
-  const settled = s.cut ? limit.hurry : limit.doubt;
   const narrow = !river && Math.min(hands, startOf(s, d.player === 0 ? 1 : 0).hands) < NARROW;
   const options = d.moves.map((move, m): Estimate => {
     // Los EV cuentan desde el principio de la calle; retirarse ahora cuesta lo ya puesto.
@@ -176,7 +175,7 @@ export function judge(s: Solution, node: number, combo: number): Judgement {
       : narrow ? "narrow"
       : reach < (d.play[m][h] > USED ? limit.reach : limit.unused) ? "rare"
       : Math.abs(raw) > limit.size * pot ? "huge"
-      : !(d.doubt[m][h] / pot + spread <= settled) ? "unsettled"
+      : s.cut || !(d.doubt[m][h] / pot + (limit.global * s.error) / reach <= limit.doubt) ? "unsettled"
       : !(d.sway[m][h] <= SWAY * pot) ? "fragile" : null;
     return { move, ev: doubt ? null : move.kind === "fold" ? 0 : raw, doubt, raw: move.kind === "fold" ? 0 : raw, frequency: d.play[m][h], usage };
   });

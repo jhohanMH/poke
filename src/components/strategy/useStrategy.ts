@@ -11,6 +11,9 @@ import type { StrategyRequest, StrategyResponse, StrategyStep } from "@/strategy
  */
 export function useStrategy(onMessage: (message: StrategyResponse) => void) {
   const [step, setStep] = useState<StrategyStep | null>(null);
+  /** Tiempo que le queda al cálculo en marcha, en ms, según lo que lleva. */
+  const [left, setLeft] = useState<number | null>(null);
+  const clock = useRef({ what: "", at: 0, from: 0, done: 0 });
   const worker = useRef<Worker | null>(null);
   const listener = useRef(onMessage);
   useEffect(() => {
@@ -22,13 +25,25 @@ export function useStrategy(onMessage: (message: StrategyResponse) => void) {
     worker.current?.terminate();
     worker.current = null;
     setStep(null);
+    setLeft(null);
+  };
+  const tick = (next: StrategyStep) => {
+    const [what, now] = [next.label + ("street" in next ? next.street : ""), performance.now()];
+    const c = clock.current;
+    if (c.what !== what || next.done < c.done) clock.current = { what, at: now, from: next.done, done: next.done };
+    else c.done = next.done;
+    const { at, from } = clock.current;
+    // Al principio va más lento de lo que irá: con menos de un 4 % hecho no se dice nada.
+    setLeft(next.done - from > 0.04 ? ((now - at) * (1 - next.done)) / (next.done - from) : null);
+    setStep(next);
   };
   const send = (request: StrategyRequest) => {
     if (!worker.current) {
       const w = createStrategyWorker();
       w.onmessage = ({ data }: MessageEvent<StrategyResponse>) => {
-        if (data.type === "progress") return setStep(data.step);
+        if (data.type === "progress") return tick(data.step);
         if (data.type === "ready") return;
+        if ((data.type === "spot" || data.type === "live") && data.failed) reportError("estrategia", "La cuenta completa no terminó");
         if (data.type !== "round") setStep(null);
         listener.current(data);
       };
@@ -45,7 +60,7 @@ export function useStrategy(onMessage: (message: StrategyResponse) => void) {
   const warm = () => {
     if (!worker.current) send({ type: "warm" });
   };
-  return { send, cancel, step, warm };
+  return { send, cancel, step, left, warm };
 }
 
 const STREETS: Record<number, string> = { 3: "flop", 4: "turn", 5: "river" };

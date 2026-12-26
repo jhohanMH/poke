@@ -9,7 +9,7 @@ Entrenador de Hold’em para el móvil. Todo se calcula en el dispositivo.
 - **Videos:** lee grabaciones terminadas de BCPoker con cartas, asientos, apuestas y ganador. Marca las cartas dudosas y juzga todas tus decisiones de una vez.
 - **Fugas:** qué tipo de jugada te cuesta más dinero, sesión a sesión. Solo en tu dispositivo.
 
-El EV sale de resolver la jugada en el dispositivo. Cada compilación compara más de 85.000 cifras con soluciones exactas y falla si una sola se aparta más de un 2 % del bote; donde no hay cifra fiable, la app lo dice y no la inventa. Los rangos salen de las tablas preflop, resueltas en este proyecto, o los escribes tú.
+El EV sale de resolver la jugada en el dispositivo. Cada compilación exige que más de 130.000 cifras se hayan comparado con soluciones exactas y falla si una sola se aparta más de un 2 % del bote; donde no hay cifra fiable, la app lo dice y no la inventa. Los rangos salen de las tablas preflop, resueltas en este proyecto, o los escribes tú.
 
 ```
 npm ci

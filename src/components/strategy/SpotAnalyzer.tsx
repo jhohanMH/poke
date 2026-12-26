@@ -229,7 +229,7 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
       const { options, verdict } = m.study.analysis;
       const said = early && options.findIndex(({ move }) => move.kind === early.study.analysis.options[early.study.analysis.verdict.base].move.kind && Math.abs(move.to - early.study.analysis.options[early.study.analysis.verdict.base].move.to) < 0.01);
       const changed = said !== null && said >= 0 && options[verdict.base].raw - options[said].raw > m.study.analysis.margin;
-      return { draft: asked.current.draft, study: m.study, beliefs: m.beliefs, pace: { final: m.final, firstMs: early?.pace.firstMs ?? m.elapsedMs, totalMs: m.elapsedMs, changed } };
+      return { draft: asked.current.draft, study: m.study, beliefs: m.beliefs, pace: { final: m.final, firstMs: early?.pace.firstMs ?? m.elapsedMs, totalMs: m.elapsedMs, changed, failed: m.failed } };
     });
   });
   const { cards, line, ranges, notes, tournament } = draft;
@@ -363,7 +363,7 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
           {played !== undefined && (
             <p role="status" data-testid="versus" className={`font-semibold ${wrong ? "text-warn" : lost === null ? "text-muted" : "text-accent"}`}>{lost === null ? "Lo que hiciste en el video queda sin comparar: falta una cifra fiable." : wrong ? `En el video elegiste otra cosa: cuesta ${num(lost)} ${draft.unit} de media con estos supuestos.` : "En el video hiciste esto o algo equivalente."}</p>
           )}
-          <PaceNote pace={result.pace} />
+          <PaceNote pace={result.pace} left={strategy.left} />
           <Reasoning study={result.study} unit={draft.unit} chosen={played} />
           {result.beliefs.seen.length > 0 && <RivalProfile beliefs={result.beliefs} />}
         </>

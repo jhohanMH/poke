@@ -6,21 +6,26 @@ import { decode, encode, type Decision, type Situation, type Solution } from "./
 export interface Load {
   input: Float64Array;
   horizon: number;
-  share: number;
-  of: number;
+  /** De qué parte de las cartas siguientes se ocupa, de 0 a 1. */
+  from: number;
+  to: number;
 }
 /** Cierra una pasada con la suma de todos y abre la siguiente, en un solo viaje. */
 export interface Step {
-  close?: { me: 0 | 1; pass: Pass; lines: Float32Array };
+  close?: { me: 0 | 1; pass: Pass; lines: Float64Array };
   open?: { me: 0 | 1; pass: Pass };
 }
 export interface Reply {
   value: number;
-  lines: Float32Array | null;
+  lines: Float64Array | null;
+  /** Lo que tardó en hacerlo, sin contar lo que esperó. */
+  ms: number;
 }
 
 /** Quien hace una parte del cálculo: el propio hilo o un worker. */
 export interface Arm {
+  /** Cuánto trabajo hace por ms en comparación con los demás. Se aprende calculando: ver `run`. */
+  speed: number;
   load(job: Load): Promise<void>;
   /** Cambia las vueltas previstas sin perder las dadas. */
   plan(horizon: number): Promise<void>;
@@ -30,20 +35,35 @@ export interface Arm {
 }
 
 export class LocalArm implements Arm {
+  speed = 1;
   private engine: Engine | null = null;
-  async load({ input, horizon, share, of }: Load) {
+  /** Tras un fallo dentro del motor, como quedarse sin memoria, la instancia ya no vale: la próxima vez se crea otra. */
+  private run<T>(work: (engine: Engine) => T): T {
+    if (!this.engine) throw new Error("El motor no tiene ninguna situación cargada");
+    try {
+      return work(this.engine);
+    } catch (e) {
+      this.engine = null;
+      throw e;
+    }
+  }
+  async load({ input, horizon, from, to }: Load) {
     this.engine ??= await Engine.create();
-    this.engine.load(input, horizon, share, of);
+    this.run((e) => e.load(input, horizon, from, to));
   }
   async plan(horizon: number) {
-    this.engine!.plan(horizon);
+    this.run((e) => e.plan(horizon));
   }
   async step({ close, open }: Step): Promise<Reply> {
-    const value = close ? this.engine!.close(close.me, close.pass, close.lines) : 0;
-    return { value, lines: open ? this.engine!.open(open.me, open.pass) : null };
+    const start = performance.now();
+    return this.run((e) => {
+      const value = close ? e.close(close.me, close.pass, close.lines) : 0;
+      const lines = open ? e.open(open.me, open.pass) : null;
+      return { value, lines, ms: performance.now() - start };
+    });
   }
   async report() {
-    return this.engine!.report();
+    return this.run((e) => e.report());
   }
   stop() {
     this.engine = null;
@@ -117,20 +137,40 @@ export async function solve(arms: readonly Arm[], situation: Situation, { stress
   return { ...main, cut: main.cut || other.cut, stress: true, ms: main.ms + other.ms };
 }
 
+/** Vueltas de prueba con las que se mira si el reparto va descompensado, y a partir de cuánto se rehace. */
+const TRIAL = 3;
+const LOPSIDED = 1.25;
+/** Nadie se queda sin nada: si no, no se sabría si después va más rápido. */
+const LEAST_SPEED = 0.1;
+/** La parte de cada uno, según su velocidad. */
+export function split(arms: readonly Arm[]): { from: number; to: number }[] {
+  const all = arms.reduce((s, a) => s + a.speed, 0);
+  let at = 0;
+  return arms.map((a, i) => ({ from: at, to: (at = i === arms.length - 1 ? 1 : at + a.speed / all) }));
+}
+
 /**
  * Resuelve una situación entre varios. Todos llevan la misma calle de partida y cada uno unas cartas
  * siguientes; en cada media vuelta suman lo que vale cada línea.
+ *
+ * En un móvil unos núcleos van tres veces más rápido que otros, y a partes iguales todos esperan al más lento.
+ * Por eso cada uno lleva las cartas que le tocan por su velocidad, que se mide sobre la marcha. El resultado
+ * es el mismo, bit a bit, se reparta como se reparta.
  */
 async function run(all: readonly Arm[], situation: Situation, { iterations, budget, most = iterations, progress, rough = false, signal }: SolveOptions): Promise<Solution> {
   const start = performance.now();
-  // En el river no quedan cartas que repartir.
-  const arms = situation.board.length === 5 ? all.slice(0, 1) : all;
+  // En el river no quedan cartas que repartir: basta el más rápido.
+  const arms = situation.board.length === 5 ? [all.reduce((a, b) => (b.speed > a.speed ? b : a))] : all;
   const input = encode(situation);
+  let parts = split(arms);
+  /** Tiempo que lleva trabajando cada uno desde que se repartieron las cartas. */
+  let busy = arms.map(() => 0);
   let pending: Step["close"];
   const pass = async (me: 0 | 1, kind: Pass): Promise<number> => {
     if (signal?.aborted) throw new Aborted();
     const close = pending;
     const replies = await Promise.all(arms.map((a) => a.step({ close, open: { me, pass: kind } })));
+    replies.forEach((r, i) => (busy[i] += r.ms));
     const lines = replies[0].lines!;
     for (const { lines: more } of replies.slice(1)) for (let i = 0; i < lines.length; i++) lines[i] += more![i];
     pending = { me, pass: kind, lines };
@@ -148,7 +188,23 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
     for (const me of [0, 1] as const) await pass(me, TRAIN);
     done++;
   };
-  await Promise.all(arms.map((a, share) => a.load({ input, horizon: total, share, of: arms.length })));
+  const deal = async () => {
+    parts = split(arms);
+    busy = arms.map(() => 0);
+    done = 0;
+    pending = undefined;
+    const begun = performance.now();
+    await Promise.all(arms.map((a, i) => a.load({ input, horizon: total, ...parts[i] })));
+    return performance.now() - begun;
+  };
+  /** Apunta lo rápido que ha ido cada uno, en partes del trabajo por ms y por vuelta. */
+  const measure = () => {
+    const speeds = parts.map(({ from, to }, i) => ((to - from) * done) / Math.max(busy[i], 1e-3));
+    const top = Math.max(...speeds);
+    arms.forEach((a, i) => (a.speed = Math.max(speeds[i] / top, LEAST_SPEED)));
+    return { now: Math.max(...busy) / done, best: 1 / speeds.reduce((a, b) => a + b, 0) };
+  };
+  const loading = await deal();
   /** Vueltas que caben según lo que han tardado las últimas. Al final hay que evaluar, que cuesta como otras tres. */
   const fit = async (from: number, since: number) => {
     await settle();
@@ -157,11 +213,18 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
     total = Math.max(rough ? LEAST.rough : LEAST.whole, done, Math.min(iterations, most, done + more));
     await Promise.all(arms.map((a) => a.plan(total)));
   };
+  if (arms.length > 1 && total > 4 * TRIAL) {
+    while (done < TRIAL) await train();
+    const { now, best } = measure();
+    // Volver a empezar cuesta otra carga y las vueltas de prueba: solo si se recupera con creces.
+    if (now > LOPSIDED * best && (now - best) * (total - done) > 2 * (loading + best * done)) await deal();
+  }
   if (budget !== undefined) {
     const ready = performance.now();
+    const from = done;
     await train();
     await train();
-    await fit(0, ready);
+    await fit(from, ready);
     // Las primeras vueltas son las más lentas, porque el navegador aún está optimizando el motor: se vuelve a contar.
     const [at, since] = [done, performance.now()];
     while (done < total / 2) await train();
@@ -203,5 +266,7 @@ async function run(all: readonly Arm[], situation: Situation, { iterations, budg
       }
     });
   }
+  // Para el siguiente cálculo se parte de lo aprendido en este.
+  if (arms.length > 1) measure();
   return { situation, decisions, error, iterations: done, rough, thin: null, cut: done < iterations, stress: false, ms: performance.now() - start };
 }

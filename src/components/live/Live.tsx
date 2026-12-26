@@ -114,7 +114,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     // Se mide desde el toque hasta que llega aquí, no lo que diga el worker.
     const now = performance.now() - asked.current.at;
     if (!m.final) asked.current.first = now;
-    setAnswer({ data: m.answer, pace: { final: m.final, firstMs: asked.current.first || now, totalMs: now } });
+    setAnswer({ data: m.answer, pace: { final: m.final, firstMs: asked.current.first || now, totalMs: now, failed: m.failed } });
   });
   // Que arranque mientras se elige la mesa.
   const { warm } = strategy;
@@ -171,7 +171,7 @@ export function Live({ onClose }: { onClose: () => void }) {
   // Las cartas de una calle ya cerrada no se borran desde aquí.
   const floor = street >= 2 ? upTo - 1 : 0;
   const advice = table && now && cards.length >= 2 ? preflopAdvice(table, me, now.line, [cards[0], cards[1]]) : null;
-  const face = (c: Card | undefined, i: number) => <span key={i} className="aspect-[5/7] h-full" role={c === undefined ? undefined : "img"} aria-label={c === undefined ? undefined : cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</span>;
+  const face = (c: Card | undefined, i: number) => <span key={i} className="aspect-[5/7] min-w-0" role={c === undefined ? undefined : "img"} aria-label={c === undefined ? undefined : cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</span>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Modo en vivo" className="fixed inset-0 z-20 flex h-dvh flex-col gap-2 overflow-hidden bg-felt px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted">
@@ -204,9 +204,9 @@ export function Live({ onClose }: { onClose: () => void }) {
               <span className="truncate"><b>{seatName(me)}</b> contra {seatName(him)}. {now && arrivalText(me, now.line, table.players)}.</span><span className="shrink-0 font-semibold text-accent">Cambiar</span>
             </button>
           )}
-          <div className="flex h-16 shrink-0 items-stretch justify-between" data-testid="live-cards">
-            <div className="flex gap-1">{[0, 1].map((i) => face(cards[i], i))}</div>
-            <div className="flex gap-1">{[2, 3, 4, 5, 6].map((i) => face(cards[i], i))}</div>
+          {/* Las cartas se ajustan al ancho: con uno fijo, en una pantalla de 360 las mías se pegaban a las de la mesa. */}
+          <div className="grid shrink-0 grid-cols-[1fr_1fr_0.35fr_repeat(5,1fr)] gap-1" data-testid="live-cards">
+            {[0, 1].map((i) => face(cards[i], i))}<span aria-hidden />{[2, 3, 4, 5, 6].map((i) => face(cards[i], i))}
           </div>
           {adding ? (
             <>
@@ -221,7 +221,7 @@ export function Live({ onClose }: { onClose: () => void }) {
               </CardPad>
             </>
           ) : (
-            <Verdict main={main} lines={plan} answer={answer} error={error} seat={start?.seat ?? 0} last={cards.length === 7} onNext={next} onAgain={again} />
+            <Verdict main={main} lines={plan} answer={answer} left={strategy.left} error={error} seat={start?.seat ?? 0} last={cards.length === 7} onNext={next} onAgain={again} />
           )}
         </div>
       )}
@@ -229,10 +229,11 @@ export function Live({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Verdict({ main, lines, answer, error, seat, last, onNext, onAgain }: {
+function Verdict({ main, lines, answer, left, error, seat, last, onNext, onAgain }: {
   main: PlanStep | undefined;
   lines: readonly PlanStep[];
   answer: { data: LiveAnswer; pace: PaceInfo } | null;
+  left: number | null;
   error: string | null;
   seat: 0 | 1;
   last: boolean;
@@ -257,7 +258,7 @@ function Verdict({ main, lines, answer, error, seat, last, onNext, onAgain }: {
         <p className="text-2xl text-muted">{main.after ? said(main.after) : "Ahora"}</p>
         <p className="text-[clamp(3rem,17vw,5.5rem)] font-extrabold leading-[1.02] tracking-tight" data-testid="live-verdict">{order(main.move, main.toCall)}</p>
         <p className="mt-1 text-3xl font-bold text-accent tabular-nums" data-testid="live-ev">
-          {main.move.kind === "fold" && ev !== null ? `Pagar da ${ev} BB` : ev !== null ? `${ev} BB` : <span className="text-lg font-normal text-muted">{SHORT[main.doubt ?? "early"]}</span>}
+          {main.move.kind === "fold" && ev !== null ? `Pagar da ${ev} BB` : ev !== null ? `${ev} BB` : <span className="text-lg font-normal text-muted">{answer.pace.failed ? "Sin cifra en este dispositivo" : SHORT[main.doubt ?? "early"]}</span>}
         </p>
         {main.changed ? <p className="text-lg font-semibold text-warn">Cambio lo que dije: con la cuenta completa esto gana más.</p>
           : main.even && <p className="text-lg text-muted">Hay otra jugada que vale lo mismo.</p>}
@@ -272,7 +273,7 @@ function Verdict({ main, lines, answer, error, seat, last, onNext, onAgain }: {
           ))}
         </ul>
       )}
-      <PaceNote pace={answer.pace} />
+      <PaceNote pace={answer.pace} left={left} />
       {last ? <div className="flex shrink-0">{again}</div> : <Next closings={answer.data.closings} seat={seat} onNext={onNext} onAgain={onAgain} />}
     </div>
   );

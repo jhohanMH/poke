@@ -18,6 +18,9 @@ pub struct Hands {
 /// Manos de un jugador en una mesa completa, de peor a mejor.
 pub struct Side {
     pub idx: Vec<u16>,
+    /// Qué parte de los rivers que se resuelven juntos sigue siendo posible con cada mano. Entre dos manos que
+    /// quitan una cada una se usa el producto, que apenas se aparta de la cuenta exacta.
+    pub alive: Vec<f32>,
     cards: Vec<[u8; 2]>,
     /// Posición de la misma combinación en el rango del otro, o `NONE`.
     twin: Vec<u16>,
@@ -43,23 +46,31 @@ struct Group {
 }
 
 pub struct River {
+    /// Probabilidad del river, o de todos los que representa.
     pub weight: f32,
+    /// Salió por sorteo y habla por otros: hay que corregir lo que le falte o le sobre a cada mano.
+    pub drawn: bool,
     pub side: [Side; 2],
     groups: [Vec<Group>; 2],
 }
 
 impl River {
-    /// `buckets` = 0 da a cada mano su propia estrategia; si no, une manos de fuerza parecida.
-    pub fn new(board: &[u8], weight: f32, hands: [&Hands; 2], buckets: usize) -> River {
-        let seen = Seen::of(board);
+    /// `known` son las cartas ya vistas y `last` las que pueden salir de river y se juegan igual; vacío si la
+    /// mesa ya está completa. `buckets` = 0 da a cada mano su propia estrategia; si no, une manos de fuerza parecida.
+    pub fn new(known: &[u8], last: &[u8], weight: f32, drawn: bool, hands: [&Hands; 2], buckets: usize) -> River {
+        let seen = Seen::of(known);
         let sorted = hands.map(|h| {
             let mut v: Vec<(u32, u16)> = (0..h.n)
-                .filter(|&i| !board.contains(&h.cards[i][0]) && !board.contains(&h.cards[i][1]))
-                .map(|i| {
+                .filter(|&i| !h.cards[i].iter().any(|c| known.contains(c)))
+                .filter_map(|i| {
                     let mut s = seen;
+                    // Cualquiera de las que se juegan igual sirve para ver la fuerza, menos las que llevo yo.
+                    if !last.is_empty() {
+                        s.add(*last.iter().find(|c| !h.cards[i].contains(c))?);
+                    }
                     s.add(h.cards[i][0]);
                     s.add(h.cards[i][1]);
-                    (s.value(), i as u16)
+                    Some((s.value(), i as u16))
                 })
                 .collect();
             v.sort_unstable();
@@ -118,7 +129,12 @@ impl River {
                 let share = (g.his[0] + g.his[1]) as f32 / 2.0 / his.len().max(1) as f32;
                 bands[g.mine[0] as usize..g.mine[1] as usize].fill(band(share));
             }
+            let alive = |x: &(u32, u16)| {
+                let gone = last.iter().filter(|c| hands[p].cards[x.1 as usize].contains(c)).count();
+                1.0 - gone as f32 / last.len().max(1) as f32
+            };
             Side {
+                alive: mine.iter().map(alive).collect(),
                 band: bands,
                 idx: mine.iter().map(|x| x.1).collect(),
                 cards: mine.iter().map(|x| hands[p].cards[x.1 as usize]).collect(),
@@ -126,7 +142,7 @@ impl River {
                 runs,
             }
         });
-        River { weight, side, groups }
+        River { weight, drawn, side, groups }
     }
 }
 
@@ -354,9 +370,9 @@ pub enum Mode {
 
 #[derive(Default)]
 pub struct Scratch {
-    /// Alcance de cada mano rival y peso de cada mano mía al empezar el river. Los rellena quien llama.
+    /// Alcance de cada mano rival, y de cada mano mía, al empezar el river. Los rellena quien llama.
     pub root: Vec<V>,
-    pub own: Vec<f32>,
+    pub own: Vec<V>,
     /// Valor de cada mano mía al empezar el river.
     pub out: Vec<V>,
     /// Solo si se piden: valor de cada nodo para cada mano mía, y alcance de cada mano rival por vector.
@@ -377,7 +393,7 @@ pub struct Scratch {
 
 impl Scratch {
     pub fn new(hands: usize) -> Scratch {
-        Scratch { root: vec![V::ZERO; hands], own: vec![1.0; hands], ..Default::default() }
+        Scratch { root: vec![V::ZERO; hands], own: vec![V::ZERO; hands], ..Default::default() }
     }
 }
 
@@ -392,7 +408,9 @@ pub struct Job<'a> {
     pub river: &'a River,
     pub me: usize,
     pub mode: Mode,
-    /// Pesa cada mano dentro de su grupo.
+    /// Las manos de un grupo aprenden juntas, y cada una pesa por lo que llega de verdad en esa línea. Con el peso
+    /// del rango inicial, un proyecto que pagó jugaba el river pensando en manos que habrían subido antes y que
+    /// nunca están ahí, y su EV se iba hasta un 3 % del bote.
     pub weigh: bool,
     /// Resta el reparto sin apuestas, que se calcula aparte con todas las cartas.
     pub corrected: bool,
@@ -592,6 +610,13 @@ pub fn walk(job: &Job, mem: &mut Memory, s: &mut Scratch) {
                     *bulk.add(x) = V::ZERO;
                 }
             }
+            let mut all_own = V::ZERO;
+            if job.weigh && !alone {
+                for i in hands.clone() {
+                    all_own += *s.own.get_unchecked(i);
+                }
+            }
+            let (part_own, _) = all_own.inverse();
             for i in hands.clone() {
                 let [a, b] = *mine.cards.get_unchecked(i);
                 let (x, y) = (held.add(a as usize * ends), held.add(b as usize * ends));
@@ -601,7 +626,7 @@ pub fn walk(job: &Job, mem: &mut Memory, s: &mut Scratch) {
                 let done = part.add(i * wide);
                 let whole = |e: usize| (*same.add(e)).mul_add(back, *sum.add(e) - *x.add(e) - *y.add(e));
                 if !alone {
-                    let w = V::splat(if job.weigh { *s.own.get_unchecked(i) } else { 1.0 });
+                    let w = if job.weigh { *s.own.get_unchecked(i) * part_own } else { V::splat(1.0) };
                     let mut v = V::ZERO - *done.add(shows);
                     for (t, show) in plan.shows.iter().enumerate() {
                         let x = *done.add(t);

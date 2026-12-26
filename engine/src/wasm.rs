@@ -17,10 +17,12 @@ struct State {
     pairs: Option<&'static Pairs>,
     input: Vec<f64>,
     output: Vec<f32>,
+    /// Lo que vale cada línea: sale de `open` y vuelve, ya sumado entre todos, a `close`.
+    lines: Vec<f64>,
     error: String,
 }
 
-static mut STATE: State = State { solver: None, reports: [vec![], vec![]], table: None, pairs: None, input: vec![], output: vec![], error: String::new() };
+static mut STATE: State = State { solver: None, reports: [vec![], vec![]], table: None, pairs: None, input: vec![], output: vec![], lines: vec![], error: String::new() };
 
 #[allow(static_mut_refs)]
 fn state() -> &'static mut State {
@@ -42,17 +44,22 @@ pub extern "C" fn output() -> *const f32 {
 }
 
 #[no_mangle]
+pub extern "C" fn lines() -> *mut f64 {
+    state().lines.as_mut_ptr()
+}
+
+#[no_mangle]
 pub extern "C" fn error() -> *const u8 {
     state().error.as_ptr()
 }
 
-/// Prepara la situación escrita en `input`. `horizon` son las vueltas previstas; `share` y `of`,
-/// qué parte de los turns lleva este worker. Devuelve 0, o la longitud del mensaje de error.
+/// Prepara la situación escrita en `input`. `horizon` son las vueltas previstas; `from` y `to`, de qué
+/// parte de las cartas siguientes se ocupa este worker, de 0 a 1. Devuelve 0, o la longitud del mensaje de error.
 #[no_mangle]
-pub extern "C" fn load(horizon: u32, share: usize, of: usize) -> usize {
+pub extern "C" fn load(horizon: u32, from: f64, to: f64) -> usize {
     let s = state();
     s.solver = None;
-    match read_spot(&s.input).and_then(|spot| Solver::partial(spot, share, of)) {
+    match read_spot(&s.input).and_then(|spot| Solver::partial(spot, from, to)) {
         Ok(mut solver) => {
             solver.horizon = horizon as f32;
             s.solver = Some(solver);
@@ -89,21 +96,21 @@ fn mode(kind: u32) -> Mode {
     }
 }
 
-/// Primera mitad de una vuelta repartida: deja en `output` lo que vale cada línea con las cartas de
+/// Primera mitad de una vuelta repartida: deja en `lines` lo que vale cada línea con las cartas de
 /// este worker y devuelve cuántos números son. `kind`: 0 entrena, 1 sigue la media, 2 responde lo mejor.
 #[no_mangle]
 pub extern "C" fn open(me: usize, kind: u32) -> usize {
     if kind == 0 && me == 0 {
         solver().tick();
     }
-    state().output = solver().open(me, mode(kind), 1);
-    state().output.len()
+    state().lines = solver().open(me, mode(kind), 1);
+    state().lines.len()
 }
 
-/// Segunda mitad: `output` trae ya la suma de todos los workers. Devuelve el valor medio de `me`.
+/// Segunda mitad: `lines` trae ya la suma de todos los workers. Devuelve el valor medio de `me`.
 #[no_mangle]
 pub extern "C" fn close(me: usize, kind: u32) -> f64 {
-    let value = solver().close(me, mode(kind), &state().output);
+    let value = solver().close(me, mode(kind), &state().lines);
     if kind > 0 {
         state().reports[me] = solver().decisions(me);
     }
