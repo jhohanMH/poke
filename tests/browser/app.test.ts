@@ -104,8 +104,9 @@ it("ejecuta la prueba completa y exporta un JSON sin datos privados", async () =
   expect(report.videos.at(-1)).toMatchObject({ source: "demo", conflicts: 0, score: { hands: 4, expectedHands: 4, cardsCorrect: cards, cardsExpected: cards, actionsCorrect: 11, actionsExpected: 11 } });
   expect(report.videos.at(-1).stats.pathDrift).toBeLessThan(8);
   expect(report.videos.at(-1).doubts).toBe(0);
-  expect(report.strategy.river.ms).toBeGreaterThan(0);
-  expect(report.strategy.turn.exploitability).toBeLessThan(0.02);
+  for (const street of ["flop", "turn", "river"]) expect(report.strategy.quick[street].iterations).toBeGreaterThanOrEqual(20);
+  expect(report.strategy.turn.error).toBeLessThan(0.005);
+  expect(Math.max(...report.strategy.speeds)).toBe(1);
   expect(report.benchmark.exactFlop.p50).toBeGreaterThan(0);
   expect(report.camera).toMatchObject({ ok: true, message: null });
   expect(report.interface.fps).toBeGreaterThan(0);

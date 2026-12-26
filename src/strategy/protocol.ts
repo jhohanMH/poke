@@ -60,6 +60,11 @@ export interface LiveAnswer {
   rarest: number;
 }
 
+/** Lo que puede tardar una jugada en llegar a la pantalla, en ms. */
+export const BUDGET = 1500;
+/** De ese tiempo, el que se le da al cálculo: el resto es ir y volver del worker y pintar. */
+export const QUICK = 1000;
+
 export type StrategyRequest =
   /** Con `quick`, contesta antes de esos milisegundos, contados desde que llega, qué jugada es mejor; después, con las cifras. */
   | { type: "spot"; id: number; spot: SpotQuery; quick?: number }

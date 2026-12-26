@@ -1,6 +1,7 @@
 import { solvePreflop } from "@/gto/preflop-solver";
 import { solveTable } from "@/gto/table-push-fold";
-import { Aborted } from "@/solver/solve";
+import { openArms } from "@/solver/arms";
+import { Aborted, type Arm } from "@/solver/solve";
 import { Thinker } from "@/solver/thinker";
 import { analyseSpot } from "./analyse-spot";
 import { runStrategyBenchmark } from "./benchmark";
@@ -24,7 +25,8 @@ const progress = (step: StrategyStep) => {
   post({ type: "progress", step });
 };
 
-const thinker = new Thinker();
+let arms: readonly Arm[] = [];
+const thinker = new Thinker(() => (arms = openArms()));
 let session: Session | null = null;
 
 async function studySpot({ notes, ranges, unit, ...spot }: SpotQuery, options: LineOptions): Promise<{ study: Study; beliefs: Beliefs }> {
@@ -92,7 +94,7 @@ async function answer(data: Exclude<StrategyRequest, { type: "abort" | "warm" }>
         post({ type: "preflop", id: data.id, table: await solvePreflop(data.table, (done) => progress({ label: "mesa", done })), elapsedMs: performance.now() - began });
         return;
       case "benchmark":
-        post({ type: "benchmark", result: await runStrategyBenchmark(thinker) });
+        post({ type: "benchmark", result: await runStrategyBenchmark(thinker, () => arms.map((a) => a.speed)) });
         return;
       case "start":
         session = new Session(data.seed, thinker);

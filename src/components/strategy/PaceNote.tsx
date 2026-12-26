@@ -1,7 +1,4 @@
-/** Lo que puede tardar una jugada en llegar a la pantalla. */
-export const BUDGET = 1500;
-/** Tiempo que se le da al cálculo: lo que falta hasta el límite es ir y volver del worker y pintar. */
-export const QUICK = 1000;
+import { BUDGET } from "@/strategy/protocol";
 
 export interface PaceInfo {
   /** Ya lleva las cifras que puede llevar. */
