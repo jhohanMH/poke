@@ -83,6 +83,13 @@ interface Frame {
 /** Cómo juega un nodo el rival: probabilidad de cada movimiento por mano. */
 export type Policy = (node: DecisionNode, reach: Float64Array, out: Float64Array[]) => void;
 
+/**
+ * Parte de cada mano que toma por error un camino que no le conviene. Mueve el equilibrio menos de
+ * una milésima y hace que también se aprenda a jugar donde casi nadie llega, que es justo donde
+ * acaba un rival que se equivoca.
+ */
+const TREMBLE = 1e-3;
+
 export class Solver {
   readonly root: DecisionNode;
   readonly twin: Pair<Int16Array>;
@@ -334,10 +341,8 @@ export class Solver {
       const row = m * his;
       let any = 0;
       for (let j = 0; j < his; j++) {
-        const r = reach[j] * s[j];
-        f.reach[j] = r;
-        any += r;
-        total[row + j] += weight * r;
+        total[row + j] += weight * reach[j] * s[j];
+        any += f.reach[j] = reach[j] * Math.max(s[j], TREMBLE);
       }
       if (any <= 0) continue;
       const v = f.values[0];

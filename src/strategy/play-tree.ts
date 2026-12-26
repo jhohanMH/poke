@@ -3,7 +3,7 @@ import { ASSUMPTIONS } from "./assumptions";
 import type { Move } from "./betting";
 import { readHand, type HandReading } from "./hand-reading";
 import { addShowdown, clash, compatible, handEquity, remaining, Runouts, strengths, type Hands, type Pair, type Showdown } from "./matchup";
-import { act, NEUTRAL, type NodePolicy, type Tilt } from "./policy";
+import { act, calibrate, NEUTRAL, type NodePolicy, type Tilt } from "./policy";
 import { ALLIN, CHANCE, DECISION, FOLD, SHOW, type DecisionNode, type Solver, type SolverNode } from "./solver";
 
 /** El resto de la mano visto desde mis dos cartas: yo elijo, el rival sigue su política. */
@@ -222,13 +222,15 @@ export class HumanModel {
     const q = this.q[node.player].get(node);
     if (!noise || !q || total <= 0) {
       for (let m = 0; m < k; m++) odds.set(exact[m], m * n);
-      return { moves: node.moves, odds, n, strong };
+      const plain: NodePolicy = { moves: node.moves, odds, n, strong };
+      if (total > 0) plain.shift = calibrate(plain, own);
+      return plain;
     }
     const scale = 1 / (noise * (solver.input.pot + node.invested[0] + node.invested[1]));
     for (let i = 0; i < n; i++) {
       let best = -Infinity;
       for (let m = 0; m < k; m++) best = Math.max(best, q[m * n + i]);
-      for (let m = 0; m < k; m++) odds[m * n + i] = Math.exp(Math.max(-8, (q[m * n + i] - best) * scale));
+      for (let m = 0; m < k; m++) odds[m * n + i] = Math.exp(Math.max(-30, (q[m * n + i] - best) * scale));
     }
     const policy: NodePolicy = { moves: node.moves, odds, n, strong };
     const want = exact.map((p) => {
@@ -250,6 +252,7 @@ export class HumanModel {
       }
       if (worst < 0.003) break;
     }
+    policy.shift = calibrate(policy, own);
     return policy;
   }
 

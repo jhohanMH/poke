@@ -48,13 +48,17 @@ export interface Effort {
   /** Para calles ya jugadas basta menos precisión. */
   past: Readonly<Record<3 | 4 | 5, number>>;
   versions: number;
+  /** Tiempo máximo por solución en un móvil lento. Si se agota, se usa lo resuelto y se informa su error. */
+  patience: number;
 }
 export const EFFORT: Effort = {
   sample: [6, 4], variants: 3,
   iterations: { 3: 30, 4: 45, 5: 150 },
   past: { 3: 25, 4: 25, 5: 100 },
   versions: 32,
+  patience: 12_000,
 };
+const FEWEST = 12;
 
 export type Progress = (step: { label: "leer" | "resolver" | "comparar"; street: number; done: number }) => void;
 
@@ -93,6 +97,10 @@ export interface Reading {
   past: Decision[];
   /** Peso con el que el rival llegaba a la calle de partida, por combinación. */
   start: Float64Array;
+  /** Donde queda la mano tras la última acción. */
+  end: SolverNode;
+  /** El último árbol ya sirve para decidir: el análisis lo usará tal cual. */
+  fine: boolean;
 }
 
 export const emptyMix = (): Mix => ({ strong: 0, top: 0, pair: 0, draw: 0, air: 0 });
@@ -127,11 +135,46 @@ function prune(w: Float64Array): Float64Array {
   return w.map((x) => (x >= 0.004 * top ? x : 0));
 }
 
+interface Solved {
+  models: HumanModel[];
+  /** Resuelta para decidir en ella, con más tamaños y más iteraciones que para releerla. */
+  fine: boolean;
+  stats: SolverStats;
+}
+/** Subjuegos ya resueltos. Dentro de una mano se repiten en cada decisión. */
+export type Memory = Map<string, Solved>;
+
+/** Identifica un subjuego por todo lo que cambia su solución. */
+function subgameKey(cards: readonly Card[], hero: readonly Card[], pot: number, stack: number, weights: Pair<Float64Array>): string {
+  let h = 17;
+  for (const w of weights) for (let i = 0; i < w.length; i++) h = (Math.imul(h, 31) + Math.round(w[i] * 1e6)) | 0;
+  return [cards.join(), hero.join(), pot.toFixed(4), stack.toFixed(4), h].join("|");
+}
+
+/** ¿Están todas las acciones de la calle, con su importe exacto, en el árbol resuelto? */
+function covers(root: SolverNode, line: readonly Move[]): boolean {
+  let node = root;
+  for (const seen of line) {
+    if (node.kind !== DECISION) return false;
+    const i = node.moves.findIndex((m) => m.kind === seen.kind && (seen.kind === "fold" || seen.kind === "check" || seen.kind === "call" || Math.abs(m.to - seen.to) < 1e-6));
+    if (i < 0) return false;
+    node = node.next[i];
+  }
+  return true;
+}
+
+export interface LineOptions {
+  progress?: Progress;
+  memory?: Memory;
+  /** Admite que la línea acabe en cualquier punto de la calle, no solo cuando me toca. */
+  open?: boolean;
+}
+
 /**
  * Recorre la línea desde el principio. En cada calle resuelve el subjuego con los rangos que
  * quedaban, y cada acción observada pesa cada mano por la probabilidad de haberla jugado así.
  */
-export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, progress?: Progress): Reading {
+export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, { progress, memory, open = false }: LineOptions = {}): Reading {
   const { hero, seat, board, from, line } = input;
   if (line.length !== board.length - from + 1) throw new RangeError("La línea no cuadra con las cartas comunes");
   if (new Set([...hero, ...board]).size !== hero.length + board.length) throw new RangeError("Hay cartas repetidas");
@@ -153,41 +196,63 @@ export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, progress?
     kept[seat][id] = Math.max(kept[seat][id], 1e-3 * Math.max(...kept[seat], 1e-6));
     const hands: Pair<Hands> = [toHands(kept[0], cards), toHands(kept[1], cards)];
     if (!mass(drop(hands[villain].w, hands[villain], ...hero))) throw new RangeError("Al rival no le queda ninguna mano posible con ese rango");
-    const variants = last && street === 3 ? effort.variants : 1;
-    const iterations = (last ? effort.iterations : effort.past)[street];
-    const menus = [MENUS[street].base, ...Array.from({ length: 5 - street }, () => LATER)];
-    const began = performance.now();
-    // Lo bien que me deja cada carta frente a su rango entero, para elegir una muestra equilibrada.
-    const scoreCards = (b: readonly Card[]) => {
-      const his = hands[villain];
-      const w = drop(his.w, his, ...hero);
-      return (c: Card) => {
-        const e = handEquity([...b, c], hero, his);
-        let sum = 0;
-        let all = 0;
-        for (let i = 0; i < his.n; i++) {
-          if (his.a[i] === c || his.b[i] === c) continue;
-          sum += w[i] * e[i];
-          all += w[i];
-        }
-        return all > 0 ? sum / all : 0.5;
+    const fine = last && !open;
+    const key = memory ? subgameKey(cards, hero, pot, stack, kept) : "";
+    let solved = memory?.get(key);
+    if (!solved || (fine && !solved.fine) || !covers(solved.models[0].solver.root, line[s])) {
+      const variants = fine && street === 3 ? effort.variants : 1;
+      const iterations = (fine ? effort.iterations : effort.past)[street];
+      const menus = [MENUS[street].base, ...Array.from({ length: 5 - street }, () => LATER)];
+      const began = performance.now();
+      // Lo bien que me deja cada carta frente a su rango entero, para elegir una muestra equilibrada.
+      const scoreCards = (b: readonly Card[]) => {
+        const his = hands[villain];
+        const w = drop(his.w, his, ...hero);
+        return (c: Card) => {
+          const e = handEquity([...b, c], hero, his);
+          let sum = 0;
+          let all = 0;
+          for (let i = 0; i < his.n; i++) {
+            if (his.a[i] === c || his.b[i] === c) continue;
+            sum += w[i] * e[i];
+            all += w[i];
+          }
+          return all > 0 ? sum / all : 0.5;
+        };
       };
-    };
-    const stages: Stage[] = Array.from({ length: variants }, (_, v) => {
-      const solver = new Solver({
-        board: cards, hands, pot, stack, menus, observed: line[s], focus: last ? MENUS[street].focus : undefined,
-        deal: street === 3 ? (b) => {
-          const g = groupCards(b, hero, effort.sample[b.length - 3], { variant: v, variants, score: scoreCards(b) });
-          return { cards: g.map((x) => x.sample), count: g.map((x) => x.cards.length) };
-        } : undefined,
+      let done = iterations;
+      const models = Array.from({ length: variants }, (_, v) => {
+        const solver = new Solver({
+          board: cards, hands, pot, stack, menus, observed: line[s], focus: fine ? MENUS[street].focus : undefined,
+          deal: street === 3 ? (b) => {
+            const g = groupCards(b, hero, effort.sample[b.length - 3], { variant: v, variants, score: scoreCards(b) });
+            return { cards: g.map((x) => x.sample), count: g.map((x) => x.cards.length) };
+          } : undefined,
+        });
+        const start = performance.now();
+        for (let i = 0; i < iterations; i++) {
+          solver.step();
+          if (i % 5 === 4) progress?.({ label: last ? "resolver" : "leer", street, done: (v + (i + 1) / iterations) / variants });
+          if (i + 1 >= FEWEST && performance.now() - start > effort.patience / variants) {
+            done = Math.min(done, i + 1);
+            break;
+          }
+        }
+        return new HumanModel(solver);
       });
-      for (let i = 0; i < iterations; i++) {
-        solver.step();
-        if (i % 5 === 4) progress?.({ label: last ? "resolver" : "leer", street, done: (v + (i + 1) / iterations) / variants });
+      solved = { models, fine, stats: { street, iterations: done, exploitability: fine ? models[0].solver.exploitability() : null, sampled: street === 3, variants, ms: performance.now() - began } };
+      if (memory) {
+        // Los árboles de turn y flop ocupan decenas de megas: solo se guardan los de esta mano.
+        while (memory.size >= 3) memory.delete(memory.keys().next().value!);
+        memory.delete(key);
+        memory.set(key, solved);
       }
-      return { board: cards, pot, stack, sunk, solver, model: new HumanModel(solver), node: solver.root, hands, reach: [hands[0].w, hands[1].w], decisions: [] };
+    }
+    stats.push(solved.stats);
+    const stages: Stage[] = solved.models.map((model) => {
+      const { root } = model.solver;
+      return { board: cards, pot, stack, sunk, solver: model.solver, model, node: root, hands: model.solver.input.hands as Pair<Hands>, reach: [hands[0].w, hands[1].w], decisions: [] };
     });
-    stats.push({ street, iterations, exploitability: last ? stages[0].solver.exploitability() : null, sampled: street === 3, variants, ms: performance.now() - began });
 
     const groups: Pair<Group[]> = [groupsFor(hands[0], cards), groupsFor(hands[1], cards)];
     let end = stages[0].node as SolverNode;
@@ -217,13 +282,11 @@ export function readLine(input: SpotInput, effort: Effort, tilt: Tilt, progress?
         stage.reach = who === 0 ? [next, reach[1]] : [reach[0], next];
         node = node.next[move];
       }
-      if (last) {
-        if (node.kind !== DECISION || node.player !== seat) throw new RangeError("Al final de la línea no me toca decidir");
-        stage.node = node;
-      }
+      if (last && node.kind === DECISION && (open || node.player === seat)) stage.node = node;
+      else if (last && !open) throw new RangeError("Al final de la línea no me toca decidir");
       end = node;
     });
-    if (last) return { stages, readings, stats, past, start: Float64Array.from(input.ranges[villain]) };
+    if (last) return { stages, readings, stats, past, start: Float64Array.from(input.ranges[villain]), end, fine: solved.fine };
     if (end.kind === DECISION) throw new RangeError("Falta alguna acción en una calle anterior");
     if (end.kind !== CHANCE) throw new RangeError("La mano había terminado en una calle anterior");
     const [stage] = stages;
@@ -260,7 +323,7 @@ export function rangeUnder(tilt: Tilt, stage: Stage, reading: Reading, villain: 
   const initial = mass(reach);
   for (const { policy, hands, move } of [...reading.past, ...stage.decisions]) {
     const { moves, odds, n, strong } = policy;
-    const times = multipliers(moves, tilt);
+    const times = multipliers(policy, tilt);
     let j = 0;
     for (let i = 0; i < his.n; i++) {
       while (j < n && hands.id[j] < his.id[i]) j++;

@@ -1,51 +1,24 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
-import { chromium, devices, type Browser, type Page } from "playwright";
+import { join } from "node:path";
+import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { DEMO_HANDS } from "@/demo/scenario";
 import { parseCards, SLOTS } from "@/shared/cards";
 import { drawFrame, FRAME, type Scene } from "../synthetic";
+import { openApp, type App } from "./harness";
 
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
-const { headers } = JSON.parse(readFileSync("vercel.json", "utf8")).headers[0] as { headers: { key: string; value: string }[] };
-let server: Server;
-let browser: Browser;
+let app: App;
 let page: Page;
-let origin: string;
-const errors: string[] = [];
-const external: string[] = [];
-const section = (name: string) => page.getByRole("navigation").getByRole("button", { name });
+const section = (name: string) => app.section(name);
 
 beforeAll(async () => {
-  if (!existsSync("out/index.html")) throw new Error("Falta el build: npm run build");
-  server = createServer((req, res) => {
-    const path = decodeURIComponent(req.url!.split("?")[0]);
-    for (const h of headers) res.setHeader(h.key, h.value);
-    try {
-      const body = readFileSync(join("out", path === "/" ? "index.html" : path));
-      res.setHeader("content-type", TYPES[extname(path === "/" ? ".html" : path)] ?? (path === "/" ? "text/html" : "application/octet-stream"));
-      res.end(body);
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
-  await new Promise<void>((ok) => server.listen(0, ok));
-  origin = `http://localhost:${(server.address() as { port: number }).port}`;
-  browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
-  page = await (await browser.newContext({ ...devices["Pixel 7"], acceptDownloads: true })).newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  page.on("request", (r) => !/^(blob|data):/.test(r.url()) && !r.url().startsWith(origin) && external.push(r.url()));
-  await page.goto(origin);
+  app = await openApp();
+  page = app.page;
 }, 60_000);
 
-afterAll(async () => {
-  await browser?.close();
-  server?.close();
-});
+afterAll(() => app?.close());
 
 it("primero pide la jugada y luego cambia la lectura del rival", async () => {
   expect(await page.getByTestId("feedback").count()).toBe(0);
@@ -91,8 +64,9 @@ it("analiza un video y lleva la mano a la calculadora", async () => {
   await page.getByRole("button", { name: "Flop", exact: true }).click();
   const label = await page.getByRole("button", { name: /^Flop 1/ }).getAttribute("aria-label");
   expect(label).toBe("Flop 1: K de corazones");
-  expect(await page.getByLabel("Bote").inputValue()).toBe("10420");
-  expect(await page.getByLabel("Stack").inputValue()).toBe("8420");
+  const table = page.getByRole("region", { name: "Situación" });
+  expect(await table.getByLabel("Bote").inputValue()).toBe("10420");
+  expect(await table.getByLabel("Stack").inputValue()).toBe("8420");
   expect(await page.getByTestId("equity").count()).toBe(0);
   await page.getByRole("button", { name: "Simular con estos datos" }).click();
   await expect.poll(() => page.getByText("cálculo exacto").count()).toBe(1);
@@ -160,6 +134,6 @@ it("calcula sin conexión después de la primera visita", async () => {
 }, 60_000);
 
 it("no hizo llamadas externas ni produjo errores", () => {
-  expect(external).toEqual([]);
-  expect(errors.join("\n")).toBe("");
+  expect(app.external).toEqual([]);
+  expect(app.errors.join("\n")).toBe("");
 });

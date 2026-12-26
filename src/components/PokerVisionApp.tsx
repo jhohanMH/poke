@@ -7,6 +7,10 @@ import { InstallButton } from "./InstallButton";
 import { Meter, useDiagnostics } from "./Meter";
 import { PushFoldTrainer } from "./PushFoldTrainer";
 import { RecordingReview } from "./RecordingReview";
+import { RivalSession } from "./strategy/RivalSession";
+import { EMPTY_DRAFT, SpotAnalyzer } from "./strategy/SpotAnalyzer";
+import { TablePushFold } from "./strategy/TablePushFold";
+import { Segments } from "./strategy/Working";
 import { EMPTY_SITUATION, Trainer } from "./Trainer";
 
 const TABS = {
@@ -21,6 +25,10 @@ type Tab = keyof typeof TABS;
 export function PokerVisionApp() {
   const [tab, setTab] = useState<Tab>("coach");
   const [situation, setSituation] = useState(EMPTY_SITUATION);
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [practice, setPractice] = useState<"lessons" | "rival">("lessons");
+  const [calculator, setCalculator] = useState<"equity" | "spot">("equity");
+  const [shove, setShove] = useState<"pair" | "table">("pair");
   const { overlay } = useDiagnostics();
   const open = (t: Tab) => {
     setTab(t);
@@ -38,11 +46,23 @@ export function PokerVisionApp() {
           <InstallButton />
         </header>
         {/* Las secciones siguen montadas: cambiar de una a otra no interrumpe un análisis. */}
-        <div hidden={tab !== "coach"}><Coach /></div>
-        <div hidden={tab !== "trainer"}><Trainer situation={situation} onChange={setSituation} /></div>
-        <div hidden={tab !== "pushFold"}><PushFoldTrainer /></div>
+        <div hidden={tab !== "coach"} className="flex flex-col gap-4">
+          <Segments label="Práctica" value={practice} options={[["lessons", "24 decisiones"], ["rival", "Contra un rival"]]} onChange={setPractice} />
+          <div hidden={practice !== "lessons"}><Coach /></div>
+          <div hidden={practice !== "rival"}><RivalSession /></div>
+        </div>
+        <div hidden={tab !== "trainer"} className="flex flex-col gap-4">
+          <Segments label="Cálculo" value={calculator} options={[["equity", "Equity rápida"], ["spot", "Jugada completa"]]} onChange={setCalculator} />
+          <div hidden={calculator !== "equity"}><Trainer situation={situation} onChange={setSituation} /></div>
+          <div hidden={calculator !== "spot"}><SpotAnalyzer draft={draft} onChange={setDraft} /></div>
+        </div>
+        <div hidden={tab !== "pushFold"} className="flex flex-col gap-4">
+          <Segments label="Mesa" value={shove} options={[["pair", "Mano a mano"], ["table", "Mesa completa"]]} onChange={setShove} />
+          <div hidden={shove !== "pair"}><PushFoldTrainer /></div>
+          <div hidden={shove !== "table"}><TablePushFold /></div>
+        </div>
         <div hidden={tab !== "recordings"}>
-          <RecordingReview onStudy={(s) => { setSituation(s); open("trainer"); }} />
+          <RecordingReview onStudy={(s) => { setSituation(s); setCalculator("equity"); open("trainer"); }} />
         </div>
         <div hidden={tab !== "diagnostics"}><DiagnosticsPanel /></div>
       </main>

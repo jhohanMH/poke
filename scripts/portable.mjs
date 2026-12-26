@@ -10,14 +10,14 @@ const bundle = async (opts) => (await build({
   define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_BUILD": '"portable-1"' }, ...opts,
 })).outputFiles[0].text;
 const sources = {};
-for (const [name, dir] of [["engine", "worker"], ["vision", "vision"]]) {
+for (const [name, dir] of [["engine", "worker"], ["vision", "vision"], ["strategy", "strategy"]]) {
   sources[name] = await bundle({ entryPoints: ["src/" + dir + "/" + name + ".worker.ts"] });
 }
 const plugin = {
   name: "offline",
   setup(build) {
-    build.onLoad({filter:/[/\\](vision|worker)[/\\]client\.ts$/}, ({path}) => {
-      const contents = read(path).replace(/new URL\("\.\/(vision|engine)\.worker\.ts", import\.meta\.url\)/,
+    build.onLoad({filter:/[/\\](vision|worker|strategy)[/\\]client\.ts$/}, ({path}) => {
+      const contents = read(path).replace(/new URL\("\.\/(vision|engine|strategy)\.worker\.ts", import\.meta\.url\)/,
         (_, name) => "workerURLs." + name).replace('{ type: "module" }', '{ type: "classic" }');
       if (contents === read(path)) throw new Error("Revisar worker en " + path);
       return { contents, loader: "ts" };

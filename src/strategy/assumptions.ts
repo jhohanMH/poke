@@ -25,7 +25,9 @@ export const ASSUMPTIONS = {
   minEvidence: 3,
   /**
    * Una acción que la referencia hace menos que esto se marca como rara: su lectura vale poco. Y una
-   * jugada mía que el equilibrio usa menos que esto no cuenta como plan de partida.
+   * jugada mía que el equilibrio usa menos que esto se considera ajena a él.
    */
   rare: 0.05,
+  /** Diferencias de EV menores que esta fracción del bote se tratan como empate. */
+  tie: 0.015,
 } as const;

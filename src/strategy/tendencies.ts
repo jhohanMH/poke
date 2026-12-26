@@ -83,7 +83,7 @@ function likelihood({ policy, reach, move, shown }: Observation): Float64Array {
   if (facing) {
     for (let x = 0; x < SIZE; x++)
       for (let y = 0; y < SIZE; y++) {
-        const [t] = multipliers(moves, { ...NEUTRAL, fold: AXIS[x], raise: AXIS[y] });
+        const [t] = multipliers(policy, { ...NEUTRAL, fold: AXIS[x], raise: AXIS[y] });
         let p = 0;
         for (let i = from; i < to; i++) {
           const w = shown === undefined ? reach[i] : 1;
@@ -100,7 +100,7 @@ function likelihood({ policy, reach, move, shown }: Observation): Float64Array {
   const parts = [new Float64Array(SIZE), new Float64Array(SIZE)];
   for (const s of [0, 1])
     for (let x = 0; x < SIZE; x++) {
-      const t = multipliers(moves, { ...NEUTRAL, bluff: AXIS[x], value: AXIS[x] })[s];
+      const t = multipliers(policy, { ...NEUTRAL, bluff: AXIS[x], value: AXIS[x] })[s];
       let p = 0;
       for (let i = from; i < to; i++) {
         if (strong[i] !== s) continue;
@@ -243,16 +243,6 @@ export function versions(b: Beliefs, count: number): Tilt[] {
     const [fold, raise] = draw(b.facing, u(i, 1), u(i, 2));
     const [bluff, value] = draw(b.betting, u(i, 3), u(i, 4));
     return { fold, raise, bluff, value };
-  });
-}
-
-/** Cuánto pesaría cada versión si no se hubiera visto nada: devuelve lo que se pensaba al empezar. */
-export function withoutEvidence(b: Beliefs, tilts: readonly Tilt[]): number[] {
-  const cell = (x: number) => Math.max(0, Math.min(SIZE - 1, Math.round(x / STEP) + HALF));
-  return tilts.map((t) => {
-    const f = cell(t.fold) * SIZE + cell(t.raise);
-    const g = cell(t.bluff) * SIZE + cell(t.value);
-    return (PRIOR[f] / Math.max(1e-9, b.facing[f])) * (PRIOR[g] / Math.max(1e-9, b.betting[g]));
   });
 }
 
