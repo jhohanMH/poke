@@ -53,8 +53,8 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
-- **Decodificación directa** (`decode.ts`): mediabunny abre el archivo, pero en Android su decodificador copia entero cada fotograma. Aquí cada uno se dibuja **dentro del aviso en que sale** o se suelta: guardarlo para después trae de vuelta un fallo de Chrome que cambia su imagen. La biblioteca queda de reserva para archivos raros.
-- **Lectura de píxeles por tres vías** (WebGL sin pararse a esperar, lienzo en la GPU y lienzo en memoria): `recording.ts` las compara con los tres primeros fotogramas y elige la mejor del dispositivo, siempre que dé los colores de la CPU: antes acertar que correr. Si el navegador quita la GPU o el decodificador, se retoma en el fotograma perdido.
+- **Decodificación directa** (`decode.ts`): mediabunny abre el archivo, pero en Android su decodificador copia enteros los sesenta fotogramas de cada segundo. Aquí cada uno se dibuja **dentro del aviso en que sale** o se suelta: guardarlo para después trae de vuelta un fallo de Chrome que cambia su imagen. La biblioteca queda de reserva para archivos raros.
+- **Lectura de píxeles por tres vías** (WebGL sin pararse a esperar, lienzo en la GPU y lienzo en memoria): en un Galaxy A56, WebGL tarda 12 ms por fotograma y el lienzo, 92. `recording.ts` las compara con los tres primeros fotogramas y elige la mejor del dispositivo, siempre que dé los colores de la CPU: antes acertar que correr. Si el navegador quita la GPU o el decodificador, se retoma en el fotograma perdido.
 - **Lo que no cambia no se relee** (`memo.ts`): los mismos píxeles dan la misma lectura. Quien lea una zona nueva debe declarar entera la parte del mosaico que mira.
 - **Diagnóstico** (`src/diagnostics/`): el JSON exportado no lleva cartas, importes, nombres de archivo ni direcciones. `sanitise` quita dominios y parámetros, porque la URL de Vercel puede incluir un permiso de acceso.
 - **Demostración:** `src/demo/scenario.ts` es la verdad y `scripts/make-demo.mts` la dibuja. Tras cambiar una, regenerar la otra. No usa grabaciones reales.
@@ -168,7 +168,7 @@ tests/                        unitarias; browser/ usa Chromium; reference-solver
 | 4. Interfaz | Hecha, salvo la cámara |
 | 5. Sin conexión | Hecha |
 | 5b. Vercel | Proyecto `apexpoker-vision`, protegido con inicio de sesión; cada push genera una vista previa |
-| 6. Primera prueba en un móvil | Hecha el 26-12-2026 en un Galaxy A56 5G (`docs/architecture.md`): el solver cumple y da lo mismo que aquí, bit a bit. El video fue a 0,72 veces el tiempo real; la lectura se ha cambiado por eso y falta medirla allí. Faltan también la cámara, la calculadora y la app instalada |
+| 6. Primera prueba en un móvil | Hecha el 26-12-2026 en un Galaxy A56 5G (`docs/architecture.md`): el solver cumple y da lo mismo que aquí, bit a bit. El video pasó de 0,72 a 3,85 veces el tiempo real al cambiar la lectura. Falta medir allí una grabación real, la cámara y la app instalada |
 | 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención |
 | 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s, también en el móvil, y registro de fugas |
 

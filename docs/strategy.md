@@ -69,7 +69,7 @@ Lo que hace posible el primero es agrupar manos (`src/solver/thin.ts`). El coste
 | Turn | 60 vueltas, manos agrupadas: 0,2 a 0,5 s | 600 vueltas: 5 a 8 s |
 | River | 300 vueltas, todas las manos: 0,3 s | 1.600, dos veces: 3 s |
 
-Medido en Chromium, desde el toque hasta la pantalla, con 4 núcleos de un Xeon a 2,1 GHz y el cruce más caro (botón contra ciega grande con 40 ciegas). Dejando uno o dos núcleos para todo el navegador, el veredicto rápido tarda entre 1,0 y 1,6 s en el flop y hasta 1,2 en el resto: si no caben las 60 vueltas se dan menos, hasta un mínimo de 20. Lo que cuesta hacerle caso se mide en cada compilación (`docs/validation.md`). En un Galaxy A56 son 0,93 s en el flop, 0,36 en el turn y 0,46 en el river, con un cruce igual de ancho; la cifra del turn, 8 s. Si pasa de 1,5 s, la app lo dice en pantalla.
+Medido en Chromium, desde el toque hasta la pantalla, con 4 núcleos de un Xeon a 2,1 GHz y el cruce más caro (botón contra ciega grande con 40 ciegas). Dejando uno o dos núcleos para todo el navegador, el veredicto rápido tarda entre 1,0 y 1,6 s en el flop y hasta 1,2 en el resto: si no caben las 60 vueltas se dan menos, hasta un mínimo de 20. Lo que cuesta hacerle caso se mide en cada compilación (`docs/validation.md`). En un Galaxy A56, en dos pruebas y con un cruce igual de ancho, son de 0,75 a 0,93 s en el flop y menos de medio segundo en turn y river; la cifra del turn, de 7 a 8 s. Si pasa de 1,5 s, la app lo dice en pantalla.
 
 Al pasar de calle no se vuelve a resolver la anterior: se reutiliza su solución si recoge lo que se jugó.
 
