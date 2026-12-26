@@ -48,6 +48,7 @@ export class HandTracker {
     while (count < 5 && common[count] !== null) count++;
     const board = (count >= 3 ? common.slice(0, count) : []) as Card[];
 
+    const previousHand = this.open;
     if (this.open) {
       const h = this.open;
       const otherHero = hero && h.hero && (hero[0] !== h.hero[0] || hero[1] !== h.hero[1]);
@@ -59,6 +60,11 @@ export class HandTracker {
       this.open = this.resumable(hero, board, time) ?? this.create(hero, time);
     }
     const h = this.open;
+    // Los candidatos solo pueden confirmarse dentro de la misma mano sin interrupción.
+    if (previousHand !== h || !h) {
+      this.lastPot = null;
+      this.lastStack = null;
+    }
     if (h) {
       h.end = time;
       board.forEach((card, i) => {
@@ -87,8 +93,8 @@ export class HandTracker {
 
   /** Un importe cuenta cuando se lee dos veces seguidas; los contadores animados se ignoran. */
   private amount(list: AmountEvent[] | undefined, last: AmountEvent | null, value: number | null, time: number) {
-    if (value === null) return last;
-    if (list && last?.value === value && list[list.length - 1]?.value !== value) list.push({ time: last.time, value });
+    if (value === null || !list) return null;
+    if (last?.value === value && list[list.length - 1]?.value !== value) list.push({ time: last.time, value });
     return last?.value === value ? last : { time, value };
   }
 }

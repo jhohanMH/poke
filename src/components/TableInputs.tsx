@@ -41,26 +41,18 @@ function Amount({ label, value, onChange }: { label: string; value: number; onCh
 }
 
 export function TableInputs({ value, onChange }: { value: TableState; onChange: (v: TableState) => void }) {
-  const [custom, setCustom] = useState("22+,A2s+,KTo+,QTs+");
-  const [error, setError] = useState<string | null>(null);
   const { villain } = value;
   const set = (patch: Partial<TableState>) => onChange({ ...value, ...patch });
-  const applyCustom = (text: string) => {
-    setCustom(text);
-    try {
-      parseRange(text);
-      setError(null);
-      if (text.trim()) set({ villain: { kind: "range", text } });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Rango no válido");
-    }
-  };
+  let error: string | null = null;
+  if (villain.kind === "range") {
+    try { parseRange(villain.text); } catch { error = "Rango no válido"; }
+  }
   const select = "h-11 w-full min-w-0 rounded-lg bg-felt px-3 text-base text-ink";
   return (
     <section aria-label="Situación" className="grid grid-cols-3 gap-3 rounded-2xl bg-panel p-4">
       <Amount label="Bote" value={value.pot} onChange={(pot) => set({ pot })} />
       <Amount label="Por pagar" value={value.toCall} onChange={(toCall) => set({ toCall })} />
-      <Amount label="Stack" value={value.effectiveStack} onChange={(effectiveStack) => set({ effectiveStack })} />
+      <Amount label="Stack efectivo" value={value.effectiveStack} onChange={(effectiveStack) => set({ effectiveStack })} />
       <label className="flex flex-col gap-1 text-sm text-muted">
         Rivales
         <select value={value.opponents} onChange={(e) => set({ opponents: Number(e.target.value) })} className={select}>
@@ -77,7 +69,7 @@ export function TableInputs({ value, onChange }: { value: TableState; onChange: 
             const kind = e.target.value;
             if (kind === "random") set({ villain: { kind } });
             else if (kind === "top") set({ villain: { kind, fraction: 0.25 } });
-            else applyCustom(custom);
+            else set({ villain: { kind: "range", text: "22+,A2s+,KTo+,QTs+" } });
           }}
           className={select}
         >
@@ -103,10 +95,11 @@ export function TableInputs({ value, onChange }: { value: TableState; onChange: 
       {villain.kind === "range" && (
         <label className="col-span-3 flex flex-col gap-1 text-sm text-muted">
           Rango
-          <input value={custom} onChange={(e) => applyCustom(e.target.value)} autoCapitalize="off" autoCorrect="off" spellCheck={false} className="h-11 rounded-lg bg-felt px-3 text-base text-ink" />
+          <input value={villain.text} onChange={(e) => set({ villain: { kind: "range", text: e.target.value } })} autoCapitalize="off" autoCorrect="off" spellCheck={false} className="h-11 rounded-lg bg-felt px-3 text-base text-ink" />
           {error && <span role="alert" className="text-warn">{error}</span>}
         </label>
       )}
+      <p className="col-span-3 text-xs leading-relaxed text-muted">El bote incluye la apuesta rival. Usa el mismo tipo de fichas en todos los campos. El stack efectivo es lo que todavía se puede disputar.</p>
     </section>
   );
 }

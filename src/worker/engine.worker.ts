@@ -1,3 +1,5 @@
+import { solve } from "@/coach/solve";
+import { SPOTS } from "@/coach/spots";
 import { analyse } from "./analyse";
 import { runBenchmark } from "./benchmark";
 import type { EngineRequest, EngineResponse, EquityRequest } from "./protocol";
@@ -19,6 +21,14 @@ function run() {
 }
 
 self.onmessage = ({ data }: MessageEvent<EngineRequest>) => {
+  if (data.type === "lesson") {
+    try {
+      post({ type: "lesson", id: data.id, result: solve(SPOTS[data.id]) });
+    } catch {
+      post({ type: "error", id: data.id, message: "No se pudo resolver este ejercicio." });
+    }
+    return;
+  }
   if (data.type === "benchmark") {
     post({ type: "benchmark", id: data.id, result: runBenchmark() });
     return;

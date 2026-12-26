@@ -26,17 +26,20 @@ const STREETS: Record<number, string> = { 0: "Preflop", 3: "Flop", 4: "Turn", 5:
 export function situationAt(hand: HandRecord, count: number): Situation {
   const since = (count && hand.streets.find((s) => s.cards >= count)?.time) || hand.start;
   const until = hand.streets.find((s) => s.cards > count)?.time ?? hand.end;
-  // El importe vigente al salir la carta. El bote cambia unas décimas antes de confirmarse la calle.
+  // Nunca usar precios que aún no se habían observado en esta calle.
   const inForce = (list: AmountEvent[]) =>
-    (list.filter((p) => p.time <= since + 0.5).at(-1) ?? list.find((p) => p.time < until))?.value ?? 0;
+    list.findLast((p) => p.time <= since && p.time < until)?.value ?? null;
+  const pot = inForce(hand.pots);
+  const stack = inForce(hand.stacks);
   const board = hand.board.slice(0, count);
   return {
     cards: Object.fromEntries(SLOTS.map((s, i) => [s, (i < 2 ? hand.hero?.[i] : board[i - 2]) ?? null])) as Situation["cards"],
+    review: { pot, stack, conflicts: hand.conflicts, confirmed: false },
     table: {
       ...EMPTY_SITUATION.table,
       toCall: 0,
-      pot: inForce(hand.pots),
-      effectiveStack: inForce(hand.stacks),
+      pot: pot ?? 0,
+      effectiveStack: stack ?? 0,
     },
   };
 }

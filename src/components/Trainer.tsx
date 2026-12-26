@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { parseRange } from "@/gto/range-parser";
 import { reportError, samples, update } from "@/diagnostics/store";
 import { SLOTS, type Card, type SlotId } from "@/shared/cards";
 import { createEngineWorker } from "@/worker/client";
@@ -13,6 +14,7 @@ import { TableInputs, type TableState } from "./TableInputs";
 export interface Situation {
   cards: Record<SlotId, Card | null>;
   table: TableState;
+  review?: { pot: number | null; stack: number | null; conflicts: number; confirmed: boolean };
 }
 
 const NAMES: Record<SlotId, string> = {
@@ -25,9 +27,16 @@ export const EMPTY_SITUATION: Situation = {
 };
 
 /** Petición al motor, o el motivo por el que aún no se puede calcular. */
-export function toRequest({ cards, table }: Situation, id: number): EquityRequest | string | null {
+export function toRequest({ cards, table, review }: Situation, id: number): EquityRequest | string | null {
   const [h1, h2, ...common] = SLOTS.map((s) => cards[s]);
   if (h1 === null || h2 === null) return null;
+  if (review && !review.confirmed) return null;
+  if (table.toCall > table.pot) return "El bote actual debe incluir la apuesta por pagar.";
+  if (table.toCall > table.effectiveStack) return "Ajusta el pago al stack efectivo y excluye fichas no disputadas.";
+  if (table.villain.kind === "range") {
+    if (!table.villain.text.trim()) return "Escribe las manos que atribuyes al rival.";
+    try { parseRange(table.villain.text); } catch { return "Revisa el rango antes de calcular."; }
+  }
   const board = common.filter((c): c is Card => c !== null);
   const contiguous = common.slice(0, board.length).every((c) => c !== null);
   if (!contiguous || board.length === 1 || board.length === 2) return "Completa el flop, y después turn y river en orden.";
@@ -50,7 +59,9 @@ function randomSituation(table: TableState): Situation {
 
 export function Trainer({ situation, onChange }: { situation: Situation; onChange: (s: Situation) => void }) {
   const [active, setActive] = useState<SlotId | null>(null);
-  const [answer, setAnswer] = useState<EquityResult | { id: number; message: string } | null>(null);
+  const [reply, setReply] = useState<{ forSpot: Situation; value: EquityResult | { id: number; message: string } } | null>(null);
+  const answer = reply?.forSpot === situation ? reply.value : null;
+  const current = useRef(situation);
   const worker = useRef<Worker | null>(null);
   const lastId = useRef(0);
   const askedAt = useRef(0);
@@ -60,12 +71,14 @@ export function Trainer({ situation, onChange }: { situation: Situation; onChang
     engine.onmessage = ({ data }: MessageEvent<EngineResponse>) => {
       // Una respuesta que no corresponde a la última petición ya no describe la pantalla.
       if ((data.type !== "equity" && data.type !== "error") || data.id !== lastId.current) return;
-      setAnswer(data);
+      setReply({ forSpot: current.current, value: data });
       if (data.type === "error") return reportError("motor", data.message);
       samples.engine.push(data.elapsedMs);
       update({ engineMs: data.elapsedMs });
-      // Dos fotogramas: el primero pinta el resultado y el segundo confirma que ya se ve.
-      requestAnimationFrame(() => requestAnimationFrame(() => samples.decision.push(performance.now() - askedAt.current)));
+      const started = askedAt.current;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (data.id === lastId.current) samples.decision.push(performance.now() - started);
+      }));
     };
     engine.onerror = (e) => reportError("motor", e.message);
     worker.current = engine;
@@ -73,16 +86,18 @@ export function Trainer({ situation, onChange }: { situation: Situation; onChang
   }, []);
 
   useEffect(() => {
+    current.current = situation;
     const request = toRequest(situation, ++lastId.current);
     askedAt.current = performance.now();
     if (request && typeof request !== "string") worker.current?.postMessage(request);
   }, [situation]);
 
-  const { cards, table } = situation;
+  const { cards, table, review } = situation;
+  const pending = review && !review.confirmed;
   const problem = toRequest(situation, 0);
   const pick = (card: Card | null) => {
     if (!active) return;
-    onChange({ table, cards: { ...cards, [active]: card } });
+    onChange({ ...situation, cards: { ...cards, [active]: card } });
     const next = SLOTS[SLOTS.indexOf(active) + 1];
     setActive(card !== null && next && cards[next] === null && next !== "flop1" && next !== "turn" && next !== "river" ? next : null);
   };
@@ -98,11 +113,27 @@ export function Trainer({ situation, onChange }: { situation: Situation; onChang
           <button type="button" onClick={() => onChange({ table, cards: NO_CARDS })} className="h-11 rounded-lg bg-panel text-muted">Vaciar mesa</button>
         </div>
       </section>
-      <DecisionPanel
+      {review && (
+        <section className="space-y-2 rounded-2xl border border-amber-300/30 bg-panel p-4 text-sm">
+          <h2 className="font-bold text-amber-200">{pending ? "Completa la situación del video" : "Simulación con tus supuestos"}</h2>
+          <p>Bote leído · {review.pot ?? "sin lectura"}　Stack propio · {review.stack ?? "sin lectura"}</p>
+          {review.conflicts > 0 && <p className="text-warn">Hay lecturas incompatibles. Comprueba y corrige las cartas.</p>}
+          <p className="text-muted">El video no confirma cuánto pagar, el stack efectivo, cuántos rivales siguen ni sus rangos. Revisa los campos. El cero inicial es provisional.</p>
+        </section>
+      )}
+      {!pending && (!answer && problem && typeof problem !== "string" ? <p className="rounded-xl bg-panel p-4">Calculando…</p> : <DecisionPanel
         result={problem === null || typeof problem === "string" || !answer || "message" in answer ? null : answer}
         error={typeof problem === "string" ? problem : problem && answer && "message" in answer ? answer.message : null}
-      />
-      <TableInputs value={table} onChange={(t) => onChange({ cards, table: t })} />
+        table={table}
+      />)}
+      <TableInputs value={table} onChange={(t) => onChange({ ...situation, table: t })} />
+      {pending && (
+        <button type="button" disabled={table.pot <= 0 || table.effectiveStack <= 0}
+          onClick={() => onChange({ ...situation, review: { ...review, confirmed: true } })}
+          className="min-h-12 rounded-xl bg-accent px-3 font-semibold text-felt disabled:bg-muted">
+          {table.pot <= 0 || table.effectiveStack <= 0 ? "Completa el bote y el stack efectivo" : "Simular con estos datos"}
+        </button>
+      )}
       {active && (
         <CardPicker
           key={active}

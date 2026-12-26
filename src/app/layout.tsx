@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ApexPoker Vision",
-  description: "Entrenador de poker con visión por cámara, 100 % en el dispositivo.",
+  description: "Practica decisiones de póker y revisa tus grabaciones. Todo se procesa en el dispositivo.",
   appleWebApp: { capable: true, title: "ApexPoker", statusBarStyle: "black-translucent" },
 };
 

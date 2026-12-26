@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "ApexPoker Vision",
     short_name: "ApexPoker",
-    description: "Entrenador de poker con visión por cámara, 100 % en el dispositivo.",
+    description: "Practica decisiones de póker y revisa tus grabaciones. Todo se procesa en el dispositivo.",
     lang: "es",
     start_url: "/",
     display: "standalone",

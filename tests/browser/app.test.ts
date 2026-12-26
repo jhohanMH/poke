@@ -47,7 +47,18 @@ afterAll(async () => {
   server?.close();
 });
 
+it("primero pide la jugada y luego cambia la lectura del rival", async () => {
+  expect(await page.getByTestId("feedback").count()).toBe(0);
+  await page.getByRole("button", { name: "Pagar 20 BB" }).click();
+  await expect.poll(() => page.getByTestId("feedback").textContent()).toContain("+4");
+  await page.getByRole("button", { name: /Cambiar una condición/ }).click();
+  await page.getByRole("button", { name: "Pagar 20 BB" }).click();
+  await expect.poll(() => page.getByTestId("feedback").textContent()).toContain("-5");
+  expect(await page.getByTestId("feedback").textContent()).toContain("5 BB de diferencia");
+}, 30_000);
+
 it("calcula al elegir las cartas con dos toques", async () => {
+  await section("Calculadora").click();
   await page.getByRole("button", { name: /^Tu carta 1/ }).click();
   for (const suit of ["picas", "corazones"]) {
     await page.getByRole("button", { name: "A", exact: true }).click();
@@ -82,6 +93,8 @@ it("analiza un video y lleva la mano a la calculadora", async () => {
   expect(label).toBe("Flop 1: K de corazones");
   expect(await page.getByLabel("Bote").inputValue()).toBe("10420");
   expect(await page.getByLabel("Stack").inputValue()).toBe("8420");
+  expect(await page.getByTestId("equity").count()).toBe(0);
+  await page.getByRole("button", { name: "Simular con estos datos" }).click();
   await expect.poll(() => page.getByText("cálculo exacto").count()).toBe(1);
   expect(SLOTS).toHaveLength(7);
 }, 120_000);
@@ -136,6 +149,7 @@ it("calcula sin conexión después de la primera visita", async () => {
   await page.evaluate(async () => void (await navigator.serviceWorker.ready));
   await page.context().setOffline(true);
   await page.reload();
+  await section("Calculadora").click();
   await page.getByRole("button", { name: /^Tu carta 1/ }).click();
   for (const suit of ["picas", "corazones"]) {
     await page.getByRole("button", { name: "K", exact: true }).click();

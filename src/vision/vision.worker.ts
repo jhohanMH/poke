@@ -2,6 +2,7 @@ import { percentiles } from "@/shared/stats";
 import { BCPOKER_MOBILE, matchesProfile } from "./profiles/bcpoker-mobile";
 import type { VisionRequest, VisionResponse } from "./protocol";
 import { CALIBRATION_FRAMES, readRecording, UnsupportedRecording, type ReadPath, type RecordingInfo } from "./recording";
+import { HOLD_MS } from "./stabilizer";
 import { RecordingAnalyzer } from "./recording-analyzer";
 
 const post = (message: VisionResponse) => self.postMessage(message);
@@ -16,6 +17,8 @@ async function analyse(id: number, file: Blob) {
   const wait: number[] = [];
   const read: number[] = [];
   const work: number[] = [];
+  const combined: number[] = [];
+  const processing: number[] = [];
   let cardsRead = 0;
   let cardsRejected = 0;
   let reported = 0;
@@ -28,6 +31,9 @@ async function analyse(id: number, file: Blob) {
     const t = performance.now();
     const { readings } = analyzer.push(frame.pixels, frame.time);
     const now = performance.now();
+    const combinedMs = frame.readMs + (now - t);
+    combined.push(combinedMs);
+    processing.push(frame.waitMs + combinedMs);
     work.push(now - t);
     wait.push(frame.waitMs);
     path = frame.path;
@@ -41,7 +47,7 @@ async function analyse(id: number, file: Blob) {
       reported = now;
       post({
         type: "progress", id, time: frame.time, duration: video.duration, hands: [...analyzer.hands],
-        speed: (frame.time * 1000) / (now - start), frameMs: frame.readMs + (now - t),
+        speed: (frame.time * 1000) / (now - start), frameMs: combinedMs,
       });
     }
   }
@@ -54,6 +60,8 @@ async function analyse(id: number, file: Blob) {
       video, frames: work.length, elapsedMs: Math.round(elapsedMs), speed: Math.round((video.duration * 1e5) / elapsedMs) / 100, path,
       pathMs: { gpu: percentiles(calibration.gpu)?.p50 ?? null, cpu: percentiles(calibration.cpu)?.p50 ?? null },
       waitMs: percentiles(wait), readMs: percentiles(read.length ? read : calibration[path]), analyseMs: percentiles(work),
+      readAndAnalyseMs: percentiles(combined), processMs: percentiles(processing),
+      sampleFps: SAMPLE_FPS, holdMs: HOLD_MS,
       cardsRead, cardsRejected,
     },
   });

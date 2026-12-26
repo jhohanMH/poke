@@ -15,17 +15,17 @@ export function checks(d: Diagnostics): Check[] {
   const last = d.videos[d.videos.length - 1];
   const under = (value: number | undefined, limit: number) => (value === undefined ? null : value <= limit);
   const decision = samples.decision.summary();
-  const frame = last?.stats.analyseMs && last.stats.readMs ? last.stats.analyseMs.p95 + last.stats.readMs.p95 : undefined;
+  const frame = last?.stats.readAndAnalyseMs?.p95;
   return [
     { name: "Conexión segura (HTTPS)", ok: c && c.features.https, value: c ? (c.features.https ? "Sí" : "No") : "sin medir" },
     { name: "Disponible sin conexión", ok: c && c.offlineReady, value: c ? (c.offlineReady ? "Sí" : "Aún no: recarga la página") : "sin medir" },
-    { name: "Video H.264 por hardware", ok: c && c.codecs.h264.hardware, value: c ? (c.codecs.h264.hardware ? "Sí" : c.codecs.h264.supported ? "Solo por software" : "No admitido") : "sin medir" },
+    { name: "H.264 con preferencia de hardware", ok: c && c.codecs.h264.hardware, value: c ? (c.codecs.h264.hardware ? "Sí" : c.codecs.h264.supported ? "Sin confirmar" : "No admitido") : "sin medir" },
     { name: "10.000 simulaciones, 8 rivales (p95)", ok: under(d.benchmark?.mc10k8Rivals.p95, 40), value: ms(d.benchmark?.mc10k8Rivals.p95) },
     { name: "Flop exacto (p95)", ok: under(d.benchmark?.exactFlop.p95, 100), value: ms(d.benchmark?.exactFlop.p95) },
     { name: "Cartas de la demo leídas bien", ok: demo?.score ? demo.score.cardsCorrect === demo.score.cardsExpected && demo.score.hands === demo.score.expectedHands : null, value: demo?.score ? `${demo.score.cardsCorrect} de ${demo.score.cardsExpected}` : "sin medir" },
     { name: "Velocidad de análisis", ok: last ? last.stats.speed >= 1 : null, value: last ? `${last.stats.speed.toLocaleString("es")} veces el tiempo real` : "sin medir" },
-    { name: "Lectura de un fotograma (p95)", ok: under(frame, 15), value: ms(frame) },
-    { name: "Cambio en la mesa a resultado (p95)", ok: under(decision?.p95, 100), value: ms(decision?.p95) },
+    { name: "Copia y análisis por fotograma (p95)", ok: under(frame, 15), value: ms(frame) },
+    { name: "Calculadora manual (p95)", ok: under(decision?.p95, 100), value: ms(decision?.p95) },
     { name: "Errores", ok: d.errors.length === 0, value: String(d.errors.length) },
   ];
 }

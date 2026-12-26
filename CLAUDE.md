@@ -2,7 +2,7 @@
 
 # ApexPoker Vision
 
-PWA móvil para estudiar y entrenar poker: lee cartas con la cámara y calcula equity, EV y consulta de rangos preflop. Todo ocurre en el dispositivo.
+PWA móvil para entrenar decisiones, revisar grabaciones terminadas y calcular equity y EV. Todo ocurre en el dispositivo.
 
 Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compiler, TypeScript estricto, Tailwind CSS 4, Web Workers, Vercel.
 
@@ -118,3 +118,10 @@ tests/                        unitarias; browser/ usa Chromium
 | 6. Primera prueba en un móvil | Pendiente: el PR #1 sigue en borrador hasta tenerla |
 
 Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, rangos de apertura con fuente comprobable.
+
+## Entrenamiento de decisiones y revisión
+- La sección Entrenar alterna dos supuestos por mano. En la repetición se puede mezclar el orden. Los ejemplos de `src/coach/spots.ts` son inventados. Ante un all-in se compara pagar con retirarse. Tras un check en el river se compara pasar detrás con dos tamaños frente a un rival que solo paga o se retira.
+- El motor evalúa los rangos condicionados a las cartas visibles en un worker. Los valores son medias de fichas para las hipótesis del ejercicio. No modelan comisión, ICM ni subidas posteriores.
+- Al importar una grabación se exige confirmar los supuestos antes de mostrar EV. Ningún precio posterior se usa para rellenar un dato ausente. El stack observado es el propio.
+- En el informe, readAndAnalyseMs y processMs se calculan por fotograma antes de resumir. No incluyen estabilización ni el tiempo hasta dibujar una decisión.
+- Para probar sin servidor, tras npm ci y npm run build ejecuta `node scripts/portable.mjs`. El HTML autocontenido en build/ incluye solo los videos ficticios. La PWA sigue en out/. No subir el HTML compilado ni los videos del usuario.

@@ -1,3 +1,4 @@
+import type { Analysis } from "@/coach/solve";
 import type { Card } from "@/shared/cards";
 import type { Percentiles } from "@/shared/stats";
 import type { Decision } from "@/gto/decision";
@@ -40,5 +41,5 @@ export interface EngineBenchmark {
   exactRiver: Percentiles;
 }
 
-export type EngineRequest = EquityRequest | { type: "benchmark"; id: number };
-export type EngineResponse = { type: "ready" } | EquityResult | { type: "benchmark"; id: number; result: EngineBenchmark } | { type: "error"; id: number; message: string };
+export type EngineRequest = EquityRequest | { type: "lesson"; id: number } | { type: "benchmark"; id: number };
+export type EngineResponse = { type: "ready" } | { type: "lesson"; id: number; result: Analysis } | EquityResult | { type: "benchmark"; id: number; result: EngineBenchmark } | { type: "error"; id: number; message: string };

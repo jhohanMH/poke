@@ -16,6 +16,12 @@ export interface VisionStats {
   waitMs: Percentiles | null;
   readMs: Percentiles | null;
   analyseMs: Percentiles | null;
+  /** Una muestra por fotograma. Excluye espera del decodificador y tiempo de video. */
+  readAndAnalyseMs: Percentiles | null;
+  /** Espera, copia y análisis del mismo fotograma, sin render ni votación temporal. */
+  processMs: Percentiles | null;
+  sampleFps: number;
+  holdMs: number;
   /** Huecos con carta visible: identificados y descartados por dudosos. */
   cardsRead: number;
   cardsRejected: number;
