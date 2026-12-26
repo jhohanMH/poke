@@ -27,9 +27,9 @@ export function InstallButton() {
     <button
       type="button"
       onClick={() => void event.prompt().finally(() => setEvent(null))}
-      className="h-10 rounded-lg bg-panel px-4 text-sm font-semibold text-accent"
+      className="min-h-11 rounded-xl border border-accent/40 px-4 text-sm font-semibold text-accent"
     >
-      Instalar app
+      Instalar la app en este móvil
     </button>
   );
 }

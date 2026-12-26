@@ -25,3 +25,9 @@ self.addEventListener("fetch", (event) => {
       .then((hit) => (hit ? new Response(hit.body, { status: hit.status, headers: hit.headers }) : fetch(request))),
   );
 });
+
+// El aviso de la sesión lleva a su pantalla: a la app abierta, si la hay.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => (windows[0] ? windows[0].focus() : self.clients.openWindow("/?sesion"))));
+});

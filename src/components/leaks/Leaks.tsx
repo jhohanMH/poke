@@ -90,7 +90,7 @@ export function Leaks({ onGo }: { onGo: (to: "recordings" | "preflop" | "coach")
         </details>
       )}
       <p className="text-xs leading-relaxed text-muted">
-        El EV perdido es la diferencia de media entre lo que hiciste y lo mejor, no lo que ganaste o perdiste en la mano. Las diferencias menores que el margen de error no cuentan como fallo.
+        El EV perdido es la diferencia de media entre lo que hiciste y lo mejor, no lo que ganaste o perdiste en la mano. Lo que cuesta menos del 3 % del bote no cuenta como error.
       </p>
       {asking ? (
         <div className="flex gap-2">

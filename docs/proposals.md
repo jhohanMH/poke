@@ -14,6 +14,7 @@ Cada una con el motivo. Ninguna bloquea la versión candidata.
 | Cámara para cartas físicas | Necesita un móvil para ajustar enfoque y luz | La prueba en Android |
 | Lectura de nombres de jugadores | Son datos de terceros; el asiento basta para contar lo que hace | Nada: descartada |
 | Leer la mesa en vivo, con la cámara o la pantalla | Fuera de las reglas del proyecto y, según reseñas, prohibido en BCPoker. El modo en vivo es a mano, a la vista y avisa de que es para practicar o donde se permita ayuda | Nada: descartada |
+| Recomendación o segunda opción durante una partida real | Es ayuda en plena mano, que esas mismas reseñas dan por prohibida. Con una sesión abierta la app solo tiene reloj, dinero y manos marcadas; lo recomendado se ve al revisar la grabación y al repetir las propias manos | Nada: descartada |
 | Flops precalculados para el modo en vivo | Con las manos agrupadas el veredicto ya sale en medio segundo. La cifra de un cruce ancho tarda uno o dos minutos, pero guardar los 1.755 flops de un solo cruce y stack serían días de cálculo y varios megas | Un móvil que no llegue a 1,5 s |
 | Comisión en las tablas de cash | Cambia por mesa y por límite, y no se ve en las grabaciones | Conocer la de cada mesa |
 | Botes de tres o más antes del flop | Cada jugador más multiplica el árbol, y después del flop no hay solución que medir | Un modelo aproximado con su error medido |

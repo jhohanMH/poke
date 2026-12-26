@@ -121,12 +121,6 @@ export interface Analysis {
   ranges: { mine: Float32Array; his: Float32Array };
 }
 
-/** Fichas que cuesta de media jugar `chosen` en vez de lo mejor; null si alguna de las dos va sin cifra. */
-export function costOf({ verdict, options }: Analysis, chosen: number): number | null {
-  const [best, mine] = [options[verdict.base]?.ev, options[chosen]?.ev];
-  return verdict.kind !== "number" || best === null || best === undefined || mine === null || mine === undefined ? null : Math.max(0, best - mine);
-}
-
 const aggressive = (kind: MoveKind) => kind === "bet" || kind === "raise";
 const has = (cards: readonly Card[], id: number) => cards.includes(COMBO_A[id]) || cards.includes(COMBO_B[id]);
 

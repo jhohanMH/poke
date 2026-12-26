@@ -1,6 +1,7 @@
 import type { Move } from "@/strategy/betting";
 import type { Note } from "@/strategy/protocol";
 import type { RangeSpec } from "@/strategy/ranges";
+import { num } from "@/strategy/voice";
 import { doubtsOf, playing, type HandRecord } from "./hand-tracker";
 import { HERO, type TableAction, type TableHand } from "./table-line";
 
@@ -27,6 +28,8 @@ export interface PlayedDecision {
   blind: number;
   /** Cómo se llegó, para enseñarlo junto a los rangos supuestos. */
   story: string;
+  /** La mano entera hasta ese momento, en ciegas grandes. */
+  told: string;
 }
 
 const PLACES = ["Botón", "Ciega pequeña", "Ciega grande"];
@@ -52,6 +55,18 @@ export function actionPhrase(t: TableHand, a: TableAction, format: (n: number) =
     case "bet": return `${who} ${mine ? "apuestas" : "apuesta"} ${format(a.to)}${all}`;
     case "raise": return `${who} ${mine ? "subes" : "sube"} a ${format(a.to)}${all}`;
   }
+}
+
+const STREETS: Record<number, string> = { 0: "Preflop", 3: "Flop", 4: "Turn", 5: "River" };
+/** Mi puesto y la mano contada en ciegas grandes hasta justo antes de una acción. */
+export function tellUntil(t: TableHand, action: TableAction): string {
+  const before = t.actions.slice(0, t.actions.indexOf(action));
+  const say = (n: number) => num(n / (t.blind || 1));
+  const streets = Object.keys(STREETS).flatMap((s) => {
+    const said = before.filter((a) => a.street === Number(s)).map((a) => actionPhrase(t, a, say));
+    return said.length ? `${STREETS[Number(s)]}: ${said.join(", ")}.` : [];
+  });
+  return [`Tu puesto: ${placeName(t, HERO).replace(/^[BC](?=[a-z])/, (c) => c.toLowerCase())}.`, ...streets].join(" ");
 }
 
 const band = (from: number, to: number): RangeSpec => ({ kind: "band", from, to });
@@ -137,6 +152,7 @@ export function decisionsOf(hand: HandRecord, earlier: readonly HandRecord[] = [
           street: s.street as 3 | 4 | 5, time: a.time, from: start.street as 3 | 4 | 5, seat, pot: bb(start.pot), stack: bb(stack),
           line: line.map((l) => [...l]), initiative, seats: [first.seat, second.seat], played: move, ranges: assumed(t, first.seat, second.seat), notes: foldsOf(villain, earlier.map((h) => h.table)), blind,
           story: raiser ? `${raiser.seat === HERO ? "Subiste tú" : raiser.seat === villain ? "Subió él" : "Subió otro jugador"} antes del flop` : "Nadie subió antes del flop",
+          told: tellUntil(t, a),
         });
       line[line.length - 1].push(move);
       if (a.kind !== "fold") top = Math.max(top, to);

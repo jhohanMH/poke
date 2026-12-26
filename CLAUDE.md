@@ -25,7 +25,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
 4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
-6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales. El modo en vivo se rellena a mano, se ve de lejos y avisa de que es para practicar o donde se permita ayuda: no leer la mesa por él.
+6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales. El modo en vivo se rellena a mano, se ve de lejos y avisa de que es para practicar o donde se permita ayuda: no leer la mesa por él. Con una sesión abierta la app no da ningún consejo ni deja llegar a él: solo reloj, dinero y manos marcadas.
 7. **El EV sale de una solución o no sale.** Prohibido rellenar un hueco con una estimación: si `src/solver/verdict.ts` niega la cifra, se dice por qué y se razona con rangos, mesa y bloqueadores. La redacción (`voice.ts`) nunca calcula.
 8. **Sin arnés en verde no hay versión.** No subir la tolerancia ni quitar una situación porque falle. Quien cambie motor, menús o límites añade situaciones nuevas sin `tuned` y las examina.
 
@@ -36,7 +36,9 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Acciones de la mesa:** salen de lo que baja cada montón, no del texto de las etiquetas. Los «pasar» se deducen del orden de turnos. Si algo no cuadra se anota en `problems` y no se ofrece analizar esa mano.
 - **Dos respuestas:** primero la jugada, sin cifra, en menos de 1,5 s; después la cuenta completa en el mismo sitio. La primera agrupa las manos que se juegan igual (`solver/thin.ts`) y deja la mía aparte; nunca da cifras. Si otra jugada vale lo mismo no se cambia lo dicho; si gana, se avisa.
 - **Tablas preflop:** resueltas aquí, con el reparto de cada bote medido por el solver postflop en una muestra de flops. Método, supuestos y ruido en `docs/preflop.md`. Dan los rangos con los que empieza una jugada y el EV de cada decisión preflop.
-- **Fugas** (`src/leaks/`): cada decisión juzgada guarda su tipo y el EV que costó; sin cifra no suma. Solo en `localStorage`: ni sale del dispositivo ni entra en el diagnóstico. La demostración no se anota.
+- **Fugas** (`src/leaks/`): cada decisión juzgada guarda su tipo y el EV que costó; sin cifra no suma. Solo en `localStorage`: no entra en el diagnóstico y solo sale si el usuario exporta su registro. La demostración no se anota.
+- **Error u opción** (`leaks/second.ts`): una jugada que cuesta menos del 3 % del bote es una segunda opción; más, un error. Es la única definición: la usan Entrenar, el registro y Fugas. Sin cifra fiable no se compara. El modo en vivo no enseña la segunda opción.
+- **Sesiones** (`src/sessions/`): avisos a los 90 y 150 minutos, tope de 3 horas y propuesta de parar a las 2 entradas perdidas, contados desde la hora de inicio. Lo jugado y lo recomendado se guardan al revisar la grabación, que se une a su sesión por la hora del archivo. Detalle en `docs/sessions.md`.
 - **Confianza por carta:** parte de los fotogramas en los que se leyó esa carta, con la regla de Laplace. Por debajo del 90 % se marca, y la mano no se analiza hasta que el usuario la confirme. Una carta tapada no es un hueco vacío.
 - **Estrategia:** la cifra sale de la solución. Lo visto del rival no mueve ningún EV: dice con qué probabilidad ya pasó del umbral en el que otra jugada es mejor. Supuestos en `src/strategy/assumptions.ts`. Detalle en `docs/strategy.md`.
 - **Solver:** CFR con descuento en Rust, todas las líneas de river a la vez por carriles SIMD, y temblor que se apaga para elegir el equilibrio robusto. Validación en `docs/validation.md`.
@@ -91,7 +93,7 @@ La detección por cámara suma además los fotogramas de votación: a 15 FPS, ca
 ```
 src/
 ├── app/                      páginas, manifiesto, iconos, tokens de color
-├── shared/cards.ts           codificación de cartas y zonas
+├── shared/                   cards.ts, codificación de cartas y zonas; saved-list.ts, listas guardadas en el dispositivo
 ├── worker/
 │   ├── engine.worker.ts      entrada; atiende solo la última petición
 │   ├── analyse.ts            petición completa, sin DOM
@@ -148,8 +150,9 @@ src/
 │   ├── preflop-solver.ts     mi mesa, con mis stacks y premios, en el dispositivo
 │   ├── preflop-video.ts      decisiones preflop de una grabación frente a la tabla
 │   └── decision.ts           EV de pagar
-├── leaks/                    decisiones juzgadas, informe de fugas y registro local
-└── components/               calculadora, grabaciones, diagnóstico; strategy/ análisis y rival; preflop/ tablas y práctica; live/ modo en vivo; leaks/ fugas
+├── leaks/                    decisiones juzgadas, segunda opción, informe de fugas y registro local
+├── sessions/                 reloj, límites y avisos de una partida; registro con sus decisiones y exportación
+└── components/               calculadora, grabaciones, diagnóstico; strategy/ análisis y rival; preflop/ tablas y práctica; live/ modo en vivo; leaks/ fugas; session/ sesión, registro y mis manos
 engine/                       solver en Rust; preflop.rs la mesa preflop; bin/ referencias y tablas preflop
 validation/                   situaciones, soluciones exactas e informe del arnés
 scripts/                      validar EV y su huella (lib/seal.ts), referencias, tablas preflop, push/fold, plantillas, evaluación, precache, HTML portátil
@@ -171,6 +174,7 @@ tests/                        unitarias; browser/ usa Chromium; reference-solver
 | 6. Primera prueba en un móvil | Hecha el 26-12-2026 en un Galaxy A56 5G (`docs/architecture.md`): el solver cumple y da lo mismo que aquí, bit a bit. El video pasó de 0,72 a 3,85 veces el tiempo real al cambiar la lectura. Falta medir allí una grabación real, la cámara y la app instalada |
 | 7. Razonamiento estratégico | Hecho mano a mano, con EV validado al 2 % del bote o abstención |
 | 8. Preflop, modo en vivo y fugas | Hecho: nueve tablas, mesa propia con ICM, veredicto en menos de 1,5 s, también en el móvil, y registro de fugas |
+| 9. Sesiones | Hechas: registro con lo recomendado y lo jugado, segunda opción y control de sesión. Falta ver en el móvil el acceso directo y el aviso con otra app delante |
 
 Otros pendientes: baraja de 4 colores, PLO y 6+, otras proporciones de pantalla, botes de tres o más después del flop, comisión en las tablas de cash.
 

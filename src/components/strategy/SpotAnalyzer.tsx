@@ -2,9 +2,9 @@
 
 import { useRef, useState } from "react";
 import { SLOTS, type Card, type SlotId } from "@/shared/cards";
-import { closestOption, judged, ledBy, type Judged } from "@/leaks/record";
+import { closestOption, judged, ledBy, pricedOf, type Judged } from "@/leaks/record";
+import { costOfOption } from "@/leaks/second";
 import { note } from "@/leaks/store";
-import { costOf } from "@/strategy/analyse-spot";
 import type { Move } from "@/strategy/betting";
 import { streetCost, streetState } from "@/strategy/line";
 import { QUICK, type Note, type SpotQuery, type StrategyResponse } from "@/strategy/protocol";
@@ -41,6 +41,8 @@ export interface SpotDraft {
   /** De dónde salió, si no la escribió el usuario, y lo que se jugó de verdad. */
   source?: string;
   played?: Move;
+  /** La mano contada hasta ahí, para el registro. */
+  told?: string;
   /** Con qué nombre y fecha se anota en las fugas. */
   record?: Pick<Judged, "id" | "at">;
 }
@@ -62,7 +64,7 @@ export function draftFrom(d: PlayedDecision, cards: SpotDraft["cards"]): SpotDra
   const [fold] = d.notes;
   const from = d.ranges[0].kind === "table" ? `los rangos salen de mis tablas preflop (${d.ranges.map((r) => (r.kind === "table" ? r.name : "")).join(" y ")})` : "los rangos son una suposición mía: revísalos abajo";
   return {
-    ...EMPTY_DRAFT, cards, seat: d.seat, pot: d.pot, stack: d.stack, unit: "BB", ranges: d.ranges, initiative: d.initiative, from: d.from, line: d.line, played: d.played,
+    ...EMPTY_DRAFT, cards, seat: d.seat, pot: d.pot, stack: d.stack, unit: "BB", ranges: d.ranges, initiative: d.initiative, from: d.from, line: d.line, played: d.played, told: d.told,
     notes: { folds: fold ? [fold.times, fold.chances] : [0, 0], bluffs: [0, 0] },
     source: `Del video, en ciegas grandes (1 BB = ${num(d.blind)}). ${d.story}. La línea es la que se jugó; ${from}.${fold ? ` En manos anteriores, ese asiento se retiró ${fold.times} de ${fold.chances} veces ante una apuesta. Si ha cambiado el jugador, bórralo.` : ""}`,
   };
@@ -217,11 +219,11 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
     if (m.id !== null && m.id !== asked.current.id) return;
     setBusy(m.type === "spot" && !m.final);
     if (m.type === "error") return setError(m.message);
-    const { played, record, cards: shown, initiative, seat } = asked.current.draft;
+    const { played, record, told = "", cards: shown, initiative, seat } = asked.current.draft;
     const chosen = played ? closestOption(m.study.analysis.options, played) : null;
-    if (m.final && record && chosen !== null) {
+    if (m.final && record && played && chosen !== null) {
       const [a, b, ...board] = SLOTS.map((s) => shown[s]).filter((c): c is Card => c !== null);
-      note(judged(m.study.analysis, chosen, { ...record, source: "video", hand: [a, b], board, initiative: ledBy(m.study.analysis, seat, initiative) }));
+      note(judged(m.study.analysis, chosen, { ...record, source: "video", hand: [a, b], board, initiative: ledBy(m.study.analysis, seat, initiative), real: { played, story: told } }));
     }
     // La primera respuesta manda en el tiempo: la segunda solo añade las cifras.
     setResult((old) => {
@@ -263,8 +265,7 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
   const slot = (id: SlotId) => <CardSlot key={id} name={NAMES[id]} card={cards[id]} active={active === id} onSelect={() => setActive(id)} />;
   const lines = result?.study.analysis.options ?? [];
   const played = (draft.played && closestOption(lines, draft.played)) ?? undefined;
-  const lost = result && played !== undefined ? costOf(result.study.analysis, played) : null;
-  const wrong = lost !== null && lost > result!.study.analysis.margin;
+  const cost = result && played !== undefined ? costOfOption(pricedOf(result.study.analysis), played) : null;
   const count = (label: string, of: string, value: [number, number], change: (v: [number, number]) => void) => (
     <div className="grid grid-cols-2 gap-2">
       <NumberField label={label} value={value[0]} max={value[1] || 999} onChange={(n) => change([Math.round(n), Math.max(value[1], Math.round(n))])} />
@@ -361,7 +362,7 @@ export function SpotAnalyzer({ draft, onChange }: { draft: SpotDraft; onChange: 
       {result && result.draft === draft && (
         <>
           {played !== undefined && (
-            <p role="status" data-testid="versus" className={`font-semibold ${wrong ? "text-warn" : lost === null ? "text-muted" : "text-accent"}`}>{lost === null ? "Lo que hiciste en el video queda sin comparar: falta una cifra fiable." : wrong ? `En el video elegiste otra cosa: cuesta ${num(lost)} ${draft.unit} de media con estos supuestos.` : "En el video hiciste esto o algo equivalente."}</p>
+            <p role="status" data-testid="versus" className={`font-semibold ${cost === null ? "text-muted" : cost.kind === "error" ? "text-warn" : "text-accent"}`}>{cost === null ? "Lo que hiciste en el video queda sin comparar: falta una cifra fiable." : cost.kind === "error" ? `En el video elegiste otra cosa: cuesta ${num(cost.lost)} ${draft.unit} de media con estos supuestos.` : cost.kind === "option" ? "En el video jugaste una segunda opción válida." : "En el video hiciste esto o algo equivalente."}</p>
           )}
           <PaceNote pace={result.pace} left={strategy.left} />
           <Reasoning study={result.study} unit={draft.unit} chosen={played} />

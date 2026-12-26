@@ -1,6 +1,7 @@
 import type { Card } from "@/shared/cards";
-import { costOf, type Analysis } from "@/strategy/analyse-spot";
+import type { Analysis } from "@/strategy/analyse-spot";
 import type { Move, MoveKind } from "@/strategy/betting";
+import { costOfOption, type Priced } from "./second";
 
 /** Familias de decisiones. Son pocas a propósito: con veinte manos por sesión, más detalle no enseñaría nada. */
 export const SPOTS = {
@@ -25,6 +26,17 @@ export const SPOTS = {
 export type SpotKind = keyof typeof SPOTS;
 export type Source = "video" | "rival" | "preflop";
 
+/** Lo recomendado y lo jugado, con lo que hace falta para compararlos y para volver a jugar la decisión. */
+export interface Detail extends Priced {
+  options: readonly { move: Move; ev: number | null }[];
+  /** Opción estudiada más parecida a lo que jugué, y lo que puse de verdad. */
+  did: number;
+  played: Move;
+  toCall: number;
+  /** La mano contada hasta ese momento. */
+  story: string;
+}
+
 /** Una decisión ya juzgada. Importes en ciegas grandes. */
 export interface Judged {
   /** La misma decisión analizada otra vez sustituye a la anterior. */
@@ -39,6 +51,8 @@ export interface Judged {
   best: MoveKind;
   hand: Card[];
   board: Card[];
+  /** Solo en las jugadas de verdad, que salen de una grabación. Las anotadas con versiones anteriores no lo llevan. */
+  detail?: Detail;
 }
 
 const STREET = { 3: "flop", 4: "turn", 5: "river" } as const;
@@ -58,10 +72,14 @@ export function ledBy({ readings, street }: Pick<Analysis, "readings" | "street"
   return previous.findLast((r) => r.move.kind === "bet" || r.move.kind === "raise")?.mine ?? false;
 }
 
-/** Lo que cuesta una jugada. Por debajo del margen de error de la solución no es un fallo. */
-export function lostBy(a: Analysis, chosen: number): number | null {
-  const cost = costOf(a, chosen);
-  return cost === null ? null : cost > a.margin ? cost : 0;
+/** Las opciones de un análisis con lo que vale cada una. Sin veredicto con cifra, ninguna la lleva. */
+export const pricedOf = ({ pot, margin, options, verdict }: Pick<Analysis, "pot" | "margin" | "options" | "verdict">): Priced =>
+  ({ pot, margin, best: verdict.base, options: options.map((o) => ({ ev: verdict.kind === "number" ? o.ev : null })) });
+
+/** Lo que cuesta una jugada. Si es una segunda opción válida, no es un fallo. */
+export function lostBy(a: Parameters<typeof pricedOf>[0], chosen: number): number | null {
+  const cost = costOfOption(pricedOf(a), chosen);
+  return cost && (cost.kind === "error" ? cost.lost : 0);
 }
 
 /** La opción estudiada más parecida a lo que se jugó: el tamaño casi nunca coincide al céntimo. */
@@ -70,7 +88,17 @@ export function closestOption(options: Analysis["options"], played: Move): numbe
   return same.length ? same.reduce((a, b) => (b[1] < a[1] ? b : a))[0] : null;
 }
 
-/** Convierte una decisión analizada en una anotación, con los importes en ciegas grandes. */
-export function judged<T extends Pick<Judged, "source" | "hand" | "board">>(a: Analysis, chosen: number, { initiative, ...rest }: T & { initiative: boolean }) {
-  return { ...rest, spot: spotOf(a, initiative), lost: lostBy(a, chosen), did: a.options[chosen].move.kind, best: a.options[a.verdict.base].move.kind };
+/** Dos decimales bastan, y la lista ocupa la mitad. */
+export const short = (x: number) => Math.round(100 * x) / 100;
+export const shortMove = (m: Move): Move => ({ ...m, to: short(m.to) });
+
+/** Convierte una decisión analizada en una anotación, con los importes en ciegas grandes. `real` es lo que se jugó en una grabación. */
+export function judged<T extends Pick<Judged, "source" | "hand" | "board">>(a: Analysis, chosen: number, { initiative, real, ...rest }: T & { initiative: boolean; real?: Pick<Detail, "played" | "story"> }) {
+  const { options, verdict: { base } } = a;
+  const priced = pricedOf(a);
+  const detail: Detail | undefined = real && {
+    pot: short(a.pot), toCall: short(a.toCall), margin: short(a.margin), best: base, did: chosen, played: shortMove(real.played), story: real.story,
+    options: options.map((o, i) => ({ move: shortMove(o.move), ev: priced.options[i].ev === null ? null : short(priced.options[i].ev!) })),
+  };
+  return { ...rest, spot: spotOf(a, initiative), lost: lostBy(a, chosen), did: options[chosen].move.kind, best: options[base].move.kind, ...(detail && { detail }) };
 }

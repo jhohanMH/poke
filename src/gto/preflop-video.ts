@@ -1,4 +1,4 @@
-import type { SpotKind } from "@/leaks/record";
+import { short, type Detail, type SpotKind } from "@/leaks/record";
 import type { MoveKind } from "@/strategy/betting";
 import type { RangeSpec } from "@/strategy/ranges";
 import { HERO, type TableHand } from "@/vision/table-line";
@@ -115,6 +115,8 @@ export interface PreflopVerdict {
   lost: number | null;
   did: MoveKind;
   best: MoveKind | null;
+  /** Las opciones de la tabla con lo que vale cada una; falta si la tabla no recoge lo que pasó. */
+  detail?: Omit<Detail, "story">;
 }
 const asMove = (kind: PreflopKind, check: boolean): MoveKind => (kind === "allin" ? "raise" : kind === "call" && check ? "check" : kind);
 
@@ -133,7 +135,16 @@ export function judgePreflop(table: PreflopTable, played: PreflopPlayed, hand: r
   const sure = trusted(table, me, here);
   const best = bestMove(spot, sure, c);
   const cost = spot.ev[best][c] - spot.ev[k][c];
-  return { ...base, best: asMove(spot.moves[best].kind, check), lost: !sure[k] ? null : cost > margin ? cost : 0 };
+  // Lo que cada uno lleva puesto: las ciegas y, encima, lo de la línea.
+  const put = new Map([[6, 0.5], [7, 1]]);
+  line.forEach((a, i) => put.set(a.player, sizes[i]));
+  const chips = [...put.values()];
+  const move = (kind: PreflopKind, size: number) => ({ kind: asMove(kind, check), to: short(size), allIn: kind === "allin" });
+  const detail: Omit<Detail, "story"> = {
+    pot: short(table.ante * table.players + chips.reduce((s, x) => s + x, 0)), toCall: short(Math.max(...chips) - (put.get(seat) ?? 0)), margin, best, did: k, played: move(did, to),
+    options: spot.moves.map((m, i) => ({ move: move(m.kind, m.to), ev: sure[i] ? short(spot.ev[i][c]) : null })),
+  };
+  return { ...base, best: asMove(spot.moves[best].kind, check), lost: !sure[k] ? null : cost > margin ? cost : 0, detail };
 }
 
 /** Con qué rangos llegan dos asientos al flop según la tabla, si recoge esa línea. */

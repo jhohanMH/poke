@@ -11,7 +11,7 @@ import { solveTableOnce } from "@/strategy/client";
 import type { SpotQuery, StrategyResponse } from "@/strategy/protocol";
 import type { Study } from "@/strategy/session";
 import { num } from "@/strategy/voice";
-import { decisionsOf, type PlayedDecision } from "@/vision/decisions";
+import { decisionsOf, tellUntil, type PlayedDecision } from "@/vision/decisions";
 import { doubtsOf, type HandRecord } from "@/vision/hand-tracker";
 import { HERO } from "@/vision/table-line";
 import { draftFrom, toQuery, type SpotDraft } from "../strategy/SpotAnalyzer";
@@ -39,7 +39,7 @@ export const cardsAt = (hand: HandRecord, count: number) =>
  * Juzga todas mis decisiones de las manos leídas sin dudas: las preflop con las tablas y las demás con el
  * solver. Lo que cuesta cada una va al registro de fugas.
  */
-export function ReviewAll({ hands, startedAt, onDone }: { hands: readonly HandRecord[]; startedAt: number | null; onDone: () => void }) {
+export function ReviewAll({ hands, first, startedAt, onDone }: { hands: readonly HandRecord[]; first: ReadonlySet<HandRecord>; startedAt: number | null; onDone: () => void }) {
   const [queue, setQueue] = useState<{ at: number; of: number; what?: string } | null>(null);
   const [found, setFound] = useState<Judged[] | null>(null);
   const waiting = useRef<((study: Study | null) => void) | null>(null);
@@ -60,16 +60,18 @@ export function ReviewAll({ hands, startedAt, onDone }: { hands: readonly HandRe
     stopped.current = false;
     setFound(null);
     setQueue({ at: 0, of: 1, what: "Empezando" });
-    for (const [i, h] of hands.entries()) {
+    // Las marcadas, primero: si se para a medias, ya están vistas.
+    const order = [...hands.entries()].sort(([, a], [, b]) => Number(first.has(b)) - Number(first.has(a)));
+    for (const [done, [i, h]] of order.entries()) {
       if (!h.hero || !h.table || h.table.problems.length || doubtsOf(h, 0).length) continue;
-      setQueue({ at: i, of: hands.length, what: "Preparando la mesa de cada mano" });
+      setQueue({ at: done, of: hands.length, what: "Preparando la mesa de cada mano" });
       const found = await tableOfHand(h).catch(() => null);
       if (stopped.current) break;
       const mine = h.table.actions.filter((a) => a.street === 0 && a.seat === HERO);
       preflopPlayed(h.table).forEach((p, k) => {
         if (!found) return;
-        const { spot, lost, did, best } = judgePreflop(found.table, p, h.hero!, marginOf(found.table));
-        out.push({ ...recordOf(h, mine[k].time, startedAt ?? 0), source: "video", spot, lost, did, best: best ?? did, hand: [...h.hero!], board: [] });
+        const { spot, lost, did, best, detail } = judgePreflop(found.table, p, h.hero!, marginOf(found.table));
+        out.push({ ...recordOf(h, mine[k].time, startedAt ?? 0), source: "video", spot, lost, did, best: best ?? did, hand: [...h.hero!], board: [], ...(detail && { detail: { ...detail, story: tellUntil(h.table!, mine[k]) } }) });
       });
       const decisions = decisionsOf(h, hands.slice(0, i));
       if (typeof decisions === "string") continue;
@@ -83,7 +85,7 @@ export function ReviewAll({ hands, startedAt, onDone }: { hands: readonly HandRe
       const query = toQuery(draft);
       const study = typeof query === "string" ? null : await solve(query);
       const chosen = study && closestOption(study.analysis.options, draft.played!);
-      if (study && chosen !== null) out.push(judged(study.analysis, chosen, { ...draft.record!, source: "video" as const, hand, board, initiative: ledBy(study.analysis, draft.seat, draft.initiative) }));
+      if (study && chosen !== null) out.push(judged(study.analysis, chosen, { ...draft.record!, source: "video" as const, hand, board, initiative: ledBy(study.analysis, draft.seat, draft.initiative), real: { played: draft.played!, story: draft.told ?? "" } }));
     }
     // Las manos de la demostración son inventadas: se enseña el resultado, pero no se anotan.
     if (startedAt !== null) note(...out);
@@ -117,7 +119,7 @@ export function ReviewAll({ hands, startedAt, onDone }: { hands: readonly HandRe
             </p>
           )}
           <button type="button" className={`min-h-12 rounded-xl font-semibold ${found ? "bg-felt text-accent" : "bg-accent text-felt"}`} onClick={() => void start()}>{found ? "Revisarlas otra vez" : "Revisar todas mis decisiones"}</button>
-          {found && startedAt !== null && found.length > 0 && <button type="button" className="min-h-12 rounded-xl bg-accent font-semibold text-felt" onClick={onDone}>Ver mis fugas</button>}
+          {found && startedAt !== null && found.length > 0 && <button type="button" className="min-h-12 rounded-xl bg-accent font-semibold text-felt" onClick={onDone}>Ver lo que jugué y lo recomendado</button>}
           {!found && <p className="text-xs leading-relaxed text-muted">Compara cada jugada tuya con la mejor y apunta lo que cuesta. Las de turn y river tardan unos segundos; las del flop, uno o dos minutos cada una. Puedes parar cuando quieras.</p>}
         </>
       )}

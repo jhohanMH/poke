@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { scoreDemo } from "@/demo/scenario";
 import { loadDemo, recordVideoRun } from "@/diagnostics/full-test";
 import { reportError, update } from "@/diagnostics/store";
 import { keepAwake } from "@/diagnostics/wake-lock";
+import { markedHands } from "@/sessions/session";
+import { sessions, sessionsOnServer, subscribeSessions } from "@/sessions/store";
 import { AnalysisCancelled, analyseVideo, type AnalysisJob } from "@/vision/client";
 import { doubtsOf, fixCard, playing, type AmountEvent, type HandRecord } from "@/vision/hand-tracker";
 import { actionPhrase, decisionsOf, placeName, type PlayedDecision } from "@/vision/decisions";
@@ -133,6 +135,9 @@ export function RecordingReview({ onStudy, onDecide, onLeaks }: { onStudy: (s: S
     video.current.scrollIntoView({ block: "center" });
   };
 
+  // Las que marqué mientras jugaba, si esa partida tuvo sesión.
+  const played = useSyncExternalStore(subscribeSessions, sessions, sessionsOnServer);
+  const marked = startedAt === null ? new Set<HandRecord>() : markedHands(hands, startedAt, played);
   const editing = edit && hands.find((h) => h.start === edit.start);
   const doubts = hands.reduce((n, h) => n + doubtsOf(h).length, 0);
 
@@ -186,7 +191,7 @@ export function RecordingReview({ onStudy, onDecide, onLeaks }: { onStudy: (s: S
           </p>
         )}
       </section>
-      {status.kind === "done" && hands.length > 0 && <ReviewAll key={source} hands={hands} startedAt={startedAt} onDone={onLeaks} />}
+      {status.kind === "done" && hands.length > 0 && <ReviewAll key={source} hands={hands} first={marked} startedAt={startedAt} onDone={onLeaks} />}
       {source && <HandPlayer src={source} hands={hands} videoRef={video} />}
       <ol className="flex flex-col gap-3" aria-label="Manos">
         {hands.map((h, i) => (
@@ -197,6 +202,7 @@ export function RecordingReview({ onStudy, onDecide, onLeaks }: { onStudy: (s: S
               ) : (
                 <span>{clock(h.start)} a {clock(h.end)}</span>
               )}
+              {marked.has(h) && <span className="rounded-full bg-accent/15 px-3 py-1 text-xs font-semibold text-accent" data-testid="marked">Marcada</span>}
               {h.pots.length > 0 && <span>Bote máximo: {amount.format(Math.max(...h.pots.map((p) => p.value)))}</span>}
             </div>
             <HandCards hand={h} onEdit={status.kind === "running" ? undefined : (slot) => { seek(timeOf(h, slot)); setEdit({ start: h.start, slot }); }} />

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CLASS_COMBOS, handClass } from "@/gto/hand-index";
 import { bestMove, marginOf, rangeAfter, seatName, spotKey, trusted, type PreflopAct, type PreflopTable } from "@/gto/preflop-tables";
 import { judgePreflop } from "@/gto/preflop-video";
+import { secondOf, secondText } from "@/leaks/second";
 import { noteNow } from "@/leaks/store";
 import { makeCard, type Card } from "@/shared/cards";
 import { num, pct } from "@/strategy/voice";
@@ -68,6 +69,8 @@ export function Drill({ table }: { table: PreflopTable }) {
     noteNow({ source: "preflop", spot: kind, lost, did, best: right ?? did, hand: [...hand], board: [] });
   };
   const lost = chosen === null ? 0 : judge(chosen).lost;
+  const priced = chosen === null ? undefined : judge(chosen).detail;
+  const second = priced ? secondOf(priced) : null;
   const right = moveText(spot.moves[best].kind, spot.moves[best].to, check).toLowerCase();
   return (
     <section className="flex flex-col gap-4" aria-label="Practicar preflop">
@@ -88,6 +91,7 @@ export function Drill({ table }: { table: PreflopTable }) {
               <li key={k} className={`grid grid-cols-[1fr_4rem_5rem] ${k === best ? "font-semibold text-accent" : ""}`}><span>{moveText(m.kind, m.to, check)}{k === chosen && <span className="text-xs font-normal text-muted"> · Tú</span>}</span><span className="text-right">{pct(spot.play[k][c])}</span><span className="text-right">{sure[k] ? `${spot.ev[k][c] > 0 ? "+" : ""}${num(spot.ev[k][c])} BB` : "sin cifra"}</span></li>
             ))}
           </ul>
+          {second && <p className="text-sm leading-relaxed text-muted" data-testid="second">{secondText(second, moveText(spot.moves[second.option].kind, spot.moves[second.option].to, check).toLowerCase())}</p>}
           <button type="button" className="min-h-12 rounded-xl bg-accent font-semibold text-felt" onClick={() => { setAsked(question(table)); setChosen(null); }}>Siguiente</button>
         </>
       )}

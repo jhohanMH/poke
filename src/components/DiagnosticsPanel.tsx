@@ -7,6 +7,7 @@ import { runFullTest } from "@/diagnostics/full-test";
 import { buildReport, checks } from "@/diagnostics/report";
 import { getDiagnostics, setOverlay, update } from "@/diagnostics/store";
 import { useDiagnostics } from "./Meter";
+import { saveFile } from "./save-file";
 
 const FEATURES: Record<string, string> = {
   webWorkers: "Procesos en segundo plano", webCodecs: "Decodificación de video", offscreenCanvas: "Lienzo fuera de pantalla", imageBitmap: "Copia de fotogramas",
@@ -36,11 +37,7 @@ export function DiagnosticsPanel() {
   };
   const fileName = () => `apexpoker-diagnostico-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
   const download = (text: string) => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    link.download = `${fileName()}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    saveFile(`${fileName()}.json`, text);
     setNotice("JSON guardado en Descargas.");
   };
   const share = async () => {

@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { judged } from "@/leaks/record";
+import { judged, pricedOf } from "@/leaks/record";
+import { costOfOption } from "@/leaks/second";
 import { noteNow } from "@/leaks/store";
-import { costOf } from "@/strategy/analyse-spot";
 import type { StrategyResponse } from "@/strategy/protocol";
 import type { Round, Step, Study } from "@/strategy/session";
 import type { Tilt } from "@/strategy/policy";
@@ -80,8 +80,8 @@ export function RivalSession() {
   const settle = ({ analysis }: Study, choice: number, { log, board, hero }: Round) => {
     const before = log.filter((l) => l.street === board.length - 1);
     noteNow(judged(analysis, choice, { source: "rival", hand: hero, board, initiative: before.findLast((l) => l.move.kind === "bet" || l.move.kind === "raise")?.mine ?? false }));
-    const cost = costOf(analysis, choice);
-    if (cost !== null) setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (cost > analysis.margin ? 1 : 0), lost: t.lost + cost }));
+    const cost = costOfOption(pricedOf(analysis), choice);
+    if (cost) setTally((t) => ({ ...t, decisions: t.decisions + 1, mistakes: t.mistakes + (cost.kind === "error" ? 1 : 0), lost: t.lost + cost.lost }));
   };
   const strategy = useStrategy((m: StrategyResponse) => {
     if (m.type === "error") return setError(m.message);
@@ -98,7 +98,7 @@ export function RivalSession() {
     setWaiting(false);
     if (m.round.end) setTally((t) => ({ ...t, hands: t.hands + 1 }));
   });
-  const loss = study && chosen !== null ? costOf(study.analysis, chosen) : null;
+  const cost = study && chosen !== null ? costOfOption(pricedOf(study.analysis), chosen) : null;
 
   const start = () => {
     strategy.cancel();
@@ -165,7 +165,7 @@ export function RivalSession() {
         </div>
       ) : !study ? <Working step={strategy.step} /> : (
         <>
-          <p role="status" className={`font-semibold ${loss === null ? "text-muted" : loss > study.analysis.margin ? "text-warn" : "text-accent"}`} data-testid="verdict">{loss === null ? "Sin cifra fiable aquí: no te lo cuento como acierto ni como error." : loss > study.analysis.margin ? `Tu jugada cuesta ${num(loss)} BB de media.` : "Bien jugado: es la mejor o vale lo mismo."}</p>
+          <p role="status" className={`font-semibold ${cost === null ? "text-muted" : cost.kind === "error" ? "text-warn" : "text-accent"}`} data-testid="verdict">{cost === null ? "Sin cifra fiable aquí: no te lo cuento como acierto ni como error." : cost.kind === "error" ? `Tu jugada cuesta ${num(cost.lost)} BB de media.` : cost.kind === "option" ? "Vale: es una segunda opción." : "Bien jugado: es la mejor o vale lo mismo."}</p>
           <Reasoning study={study} unit="BB" chosen={chosen} />
           <button type="button" className="primary" onClick={() => go({ type: "play", choice: chosen })}>Seguir con mi jugada</button>
         </>

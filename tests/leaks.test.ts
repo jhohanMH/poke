@@ -15,17 +15,17 @@ const move = (kind: Move["kind"], to = 0): Move => ({ kind, to, allIn: false });
 const analysis = (evs: [Move, number | null][], extra: Partial<Analysis> = {}) => {
   const options = evs.map(([m, ev]) => ({ move: m, ev }));
   const base = options.reduce((b, o, i) => ((o.ev ?? -Infinity) > (options[b].ev ?? -Infinity) ? i : b), 0);
-  return { options, verdict: { kind: "number", base }, margin: 0.2, street: 4, toCall: 0, readings: [], ...extra } as unknown as Analysis;
+  return { options, verdict: { kind: "number", base }, pot: 10, margin: 0.2, street: 4, toCall: 0, readings: [], ...extra } as unknown as Analysis;
 };
 let n = 0;
 const entry = (spot: SpotKind, lost: number | null, at: number, did: Judged["did"] = "call", best: Judged["best"] = "fold"): Judged => ({ id: `x${n++}`, at, source: "rival", spot, lost, did, best, hand: [0, 1], board: [] });
 
 describe("anotar una decisión", () => {
-  it("solo cuenta como error lo que pasa del margen, y sin cifra no cuenta", () => {
-    const a = analysis([[move("check"), 1], [move("bet", 3), 1.15], [move("bet", 8), 0.4]]);
+  it("solo cuenta como error lo que pasa del 3 % del bote, y sin cifra no cuenta", () => {
+    const a = analysis([[move("check"), 0.86], [move("bet", 3), 1.15], [move("bet", 8), 0.84]]);
     const info = { source: "rival" as const, hand: [0, 1], board: [], initiative: true };
     expect(judged(a, 0, info)).toMatchObject({ lost: 0, did: "check", best: "bet", spot: "turn-lead" });
-    expect(judged(a, 2, info).lost).toBeCloseTo(0.75, 9);
+    expect(judged(a, 2, info).lost).toBeCloseTo(0.31, 9);
     expect(judged(analysis([[move("check"), 1], [move("bet", 3), null]]), 1, info).lost).toBeNull();
   });
   it("distingue iniciativa, apuesta y resubida", () => {
@@ -102,17 +102,18 @@ describe("preflop de una grabación", () => {
     expect(CLASS_NAMES[handClass(...hand)]).toBe("AJo");
     const [open] = preflopPlayed(table6([act(0, "raise", 440)]));
     expect(open).toMatchObject({ seat: 2, line: [], did: "raise", to: 2.2 });
-    expect(judgePreflop(tiny, open, hand, 0.15)).toEqual({ spot: "pre-open", lost: 0, did: "raise", best: "raise" });
+    expect(judgePreflop(tiny, open, hand, 0.15)).toMatchObject({ spot: "pre-open", lost: 0, did: "raise", best: "raise", detail: { did: 1, best: 1, played: { kind: "raise", to: 2.2 } } });
     const [fold] = preflopPlayed(table6([act(0, "fold", 0)]));
-    expect(judgePreflop(tiny, fold, hand, 0.15)).toEqual({ spot: "pre-open", lost: 0.5, did: "fold", best: "raise" });
+    expect(judgePreflop(tiny, fold, hand, 0.15)).toMatchObject({ spot: "pre-open", lost: 0.5, did: "fold", best: "raise", detail: { did: 0, best: 1 } });
   });
   it("no pone cifra si los tamaños o la línea no son los de la tabla", () => {
     const hand = parseCards("Ah Jd") as [number, number];
     // Aquí soy el botón: el asiento 0 pasa a ser el 3 de la mesa.
     const seats = table6([]).players.map((p) => ({ ...p, seat: ({ 0: 9, 3: 0 } as Record<number, number>)[p.seat] ?? p.seat }));
     const from = (to: number) => preflopPlayed(table6([act(9, "raise", to), act(0, "call", to)], { players: seats }))[0];
-    expect(judgePreflop(tiny, from(420), hand, 0.15)).toEqual({ spot: "pre-cold", lost: 0, did: "call", best: "call" });
-    expect(judgePreflop(tiny, from(800), hand, 0.15)).toMatchObject({ lost: null });
+    expect(judgePreflop(tiny, from(420), hand, 0.15)).toMatchObject({ spot: "pre-cold", lost: 0, did: "call", best: "call", detail: { toCall: 2.1 } });
+    const far = judgePreflop(tiny, from(800), hand, 0.15);
+    expect([far.lost, far.detail]).toEqual([null, undefined]);
   });
   it("elige la tabla por formato y stack efectivo, y avisa si ninguna sirve", () => {
     expect(tableFor(table6([]))).toBe("torneo-40");

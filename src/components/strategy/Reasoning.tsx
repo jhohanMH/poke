@@ -1,3 +1,5 @@
+import { pricedOf } from "@/leaks/record";
+import { secondOf, secondText } from "@/leaks/second";
 import type { Analysis } from "@/strategy/analyse-spot";
 import { ASSUMPTIONS } from "@/strategy/assumptions";
 import type { Mix } from "@/strategy/read-line";
@@ -71,6 +73,7 @@ export function Reasoning({ study, unit, chosen }: { study: Study; unit: string;
   const { analysis: a, explanation: e } = study;
   const show = (x: number) => `${x > 0.05 ? "+" : ""}${num(x)}`;
   const { kind } = a.verdict;
+  const second = secondOf(pricedOf(a));
   return (
     <section aria-label="Razonamiento" data-testid="reasoning" className="flex flex-col gap-4">
       <div className={`flex flex-col gap-3 rounded-2xl border bg-panel p-4 ${kind === "number" ? "border-accent/20" : "border-warn/40"}`}>
@@ -81,6 +84,7 @@ export function Reasoning({ study, unit, chosen }: { study: Study; unit: string;
       <div className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
         <h4 className="flex items-baseline justify-between gap-2 text-sm font-semibold">Mis opciones <span className="text-xs font-normal text-muted">EV en {unit}, frente a retirarme</span></h4>
         <Comparison analysis={a} chosen={chosen} show={show} />
+        {second && <p className="border-t border-ink/10 pt-3 text-[15px] leading-relaxed" data-testid="second">{secondText(second, moveName(a.options[second.option].move, a.toCall))}</p>}
       </div>
       <div className="flex flex-col gap-3 rounded-2xl bg-panel p-4">
         <h4 className="text-sm font-semibold">Con qué llega él</h4>

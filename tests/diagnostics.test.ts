@@ -29,6 +29,7 @@ it("la demostración se lee entera y acompaña al video en cada momento", () => 
   // Cada decisión propia sale lista para analizar, sin nada de lo que pasó después.
   const decisions = decisionsOf(hands[0]) as PlayedDecision[];
   expect(decisions.map((d) => [d.street, d.played.kind, d.played.to])).toEqual([[3, "bet", 3], [4, "check", 0], [5, "call", 7.67]]);
+  expect(decisions[2].told).toBe("Tu puesto: botón. Preflop: CO se retira, tú subes a 2,5, Ciega pequeña se retira, Ciega grande paga 2,5. Flop: Ciega grande pasa, tú apuestas 3, Ciega grande paga 3. Turn: Ciega grande pasa, tú pasas. River: Ciega grande apuesta 7,7.");
   const river = toQuery(draftFrom(decisions[2], situationAt(hands[0], 5).cards)) as SpotQuery;
   expect(river).toMatchObject({ seat: 1, from: 3, pot: 5.5, stack: 28.5, line: [[{ kind: "check" }, { kind: "bet", to: 3 }, { kind: "call", to: 3 }], [{ kind: "check" }, { kind: "check" }], [{ kind: "bet", to: 7.67 }]] });
   expect(decisionsOf(hands[1])).toMatch(/No se pudo seguir/);

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis } from "@/coach/solve";
 import { PAIRS, SPOTS, type Spot } from "@/coach/spots";
+import { costOfOption, secondOf, secondText, type Priced } from "@/leaks/second";
 import { parseCards } from "@/shared/cards";
 import { createEngineWorker } from "@/worker/client";
 import type { EngineResponse } from "@/worker/protocol";
@@ -13,6 +14,8 @@ const pct = (n: number) => num(100 * n) + " %";
 const signed = (v: number) => (v > 0 ? "+" : "") + num(v);
 const deck = PAIRS.flatMap((_, index) => [index, index + PAIRS.length]);
 type Play = { id: number; loss: number };
+/** Las opciones del ejercicio con su precio. La cuenta es exacta, así que no hay margen. */
+const priced = ({ lines, best }: Analysis, { model, pot }: Spot): Priced => ({ pot: pot + (model.kind === "defend" ? model.bet : 0), margin: 0, best: lines.findIndex((l) => l.ev === best), options: lines });
 
 function Row({ text, hero = false }: { text: string; hero?: boolean }) {
   const cards = parseCards(text);
@@ -70,13 +73,15 @@ function Breakdown({ result, chosen, spot }: { result: Analysis; chosen: number;
   useEffect(() => { panel.current?.scrollIntoView({ block: "center" }); }, []);
   const { lines, best, equity, target, tie } = result;
   const optimal = lines.find((l) => l.ev === best)!;
-  const cost = best - lines[chosen].ev;
+  const prices = priced(result, spot);
+  const cost = costOfOption(prices, chosen)!;
+  const second = secondOf(prices);
   return (
     <section className="space-y-3 rounded-2xl border border-emerald-300/15 bg-panel p-4" ref={panel} aria-live="polite" data-testid="feedback">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-lg font-bold">{optimal.label}{optimal.label === "Pasar" || optimal.label === "Retirarme" ? "" : " BB"}</h3>
-        <span className={cost > 0 ? "text-sm font-semibold text-warn" : "text-sm font-semibold text-accent"}>
-          {cost > 0 ? num(cost) + " BB de diferencia" : "Mejor decisión"}
+        <span className={`text-sm font-semibold ${cost.kind === "error" ? "text-warn" : "text-accent"}`}>
+          {cost.lost === 0 ? "Mejor decisión" : cost.kind === "error" ? `${num(cost.lost)} BB de diferencia` : "Segunda opción"}
         </span>
       </div>
       <p className="text-[15px] leading-relaxed">{spot.lesson}</p>
@@ -95,6 +100,7 @@ function Breakdown({ result, chosen, spot }: { result: Analysis; chosen: number;
           {l.foldRate !== undefined && <p className="text-xs text-muted">Abandona {pct(l.foldRate)}{l.whenCalled !== undefined && " · Si paga, tu equity es " + pct(l.whenCalled)}</p>}
         </div>
       ))}
+      {second && <p className="border-t border-white/10 pt-3 text-[15px] leading-relaxed" data-testid="second">{secondText(second, lines[second.option].label.toLowerCase())}</p>}
       <p className="text-xs leading-relaxed text-muted">El EV mide el valor medio de tu decisión. Se cuentan {num(result.mass)} combinaciones ponderadas. {target !== null ? "El bote actual incluye la apuesta. Al retirarte conservas las fichas que te quedan." : "Pasar conserva tu parte esperada del bote."} Solo se comparan las opciones de este ejercicio.</p>
     </section>
   );
@@ -141,7 +147,9 @@ function Round({ id, play, onPlay, onNext, nextText, lessons }: {
   const choose = (i: number) => {
     if (chosen !== null || !result || play) return;
     setChosen(i);
-    onPlay(id, result.best - result.lines[i].ev);
+    // Una segunda opción válida no es un fallo.
+    const cost = costOfOption(priced(result, spot), i)!;
+    onPlay(id, cost.kind === "error" ? cost.lost : 0);
   };
   return (
     <>
