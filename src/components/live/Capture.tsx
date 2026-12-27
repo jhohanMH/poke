@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
-import { useEffect, useEffectEvent, useState } from "react";
+import { flushSync } from "react-dom";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { SLOTS, type Card } from "@/shared/cards";
 import { CARD_TILE, type Roi } from "@/vision/atlas";
 import { CardReader, type CardReading } from "@/vision/card-reader";
@@ -8,13 +9,19 @@ import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 import { Stabilizer } from "@/vision/stabilizer";
 
 type Frame = { id: string; crops: string[] };
+declare global {
+  interface Window {
+    __apexFrame?: (crops: string[]) => boolean;
+  }
+}
+type ServiceState = "live" | "retry" | "restart" | "stopped";
 const native = registerPlugin<{
   start(options: { zones: Roi[] }): Promise<void>;
   stop(): Promise<void>;
-  ack(options: { id: string }): Promise<void>;
+  copyLog(): Promise<void>;
+  shouldResume(): Promise<{ resume: boolean }>;
   update(options: { text?: string; zones?: Roi[] }): Promise<void>;
-  addListener(event: "frame", cb: (frame: Frame) => void): Promise<PluginListenerHandle>;
-  addListener(event: "stopped", cb: () => void): Promise<PluginListenerHandle>;
+  addListener(event: "state", cb: (event: { status: ServiceState }) => void): Promise<PluginListenerHandle>;
 }>("Capture");
 
 const defaults = SLOTS.map(s => BCPOKER_MOBILE.rois[s]);
@@ -71,55 +78,111 @@ export class LiveReader {
 
 export type Observation = ReturnType<LiveReader["push"]>;
 
-export function Capture({ receive, text }: { receive: (result: Observation, at: number) => void; text: string }) {
-  const [zones, setZones] = useState(defaults);
-  const [status, setStatus] = useState<"off" | "live" | "manual">("off");
+export async function resumeCapture() {
+  if (Capacitor.getPlatform() !== "android") return false;
+  return native.shouldResume().then(result => result.resume, () => false);
+}
+
+function savedZones() {
+  try {
+    const saved: Roi[] = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (Array.isArray(saved) && saved.length === 7 && saved.every(z =>
+      z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.25 && z.height >= 0.01 &&
+      z.height <= 0.2 && z.x + z.width <= 1 && z.y + z.height <= 1)) return saved;
+  } catch { /* Se puede iniciar con el perfil original. */ }
+  return defaults;
+}
+
+export function useCapture(receive: (result: Observation, at: number) => void, text: string) {
+  const [zones, setZones] = useState(savedZones);
+  const [status, setStatus] = useState<"web" | "starting" | "live" | "retry" | "stopped">(
+    () => Capacitor.getPlatform() === "android" ? "starting" : "web"
+  );
+  const [error, setError] = useState("");
+  const [copy, setCopy] = useState("Copiar registro");
   const [edit, setEdit] = useState(false);
   const onRead = useEffectEvent(receive);
+
+  const start = useCallback(async () => {
+    setStatus("starting");
+    setError("");
+    try {
+      // La respuesta confirma la solicitud. Solo el servicio confirma que está en marcha.
+      await native.start({ zones: savedZones() });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Revisa los permisos de captura y superposición");
+      setStatus("retry");
+    }
+  }, []);
+
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android") return;
     let alive = true;
-    const reader = new LiveReader();
-    const handles: PluginListenerHandle[] = [];
-    function interrupted() {
-      if (alive) setStatus("manual");
+    let enabled = false;
+    let reader = new LiveReader();
+    let handle: PluginListenerHandle | undefined;
+    window.__apexFrame = crops => {
+      if (!alive || !enabled) return false;
+      try {
+        const at = performance.now();
+        const result = reader.decode({ crops, id: String(at) });
+        // El WebView oculto puede dejar de pintar. Confirmar el lote sin esperar al repintado.
+        flushSync(() => onRead(result, at));
+        return true;
+      } catch {
+        reader = new LiveReader();
+        return false;
+      }
+    };
+    async function connect() {
+      handle = await native.addListener("state", ({ status }) => {
+        if (!alive) return;
+        enabled = status === "live";
+        if (status === "restart") {
+          void start();
+          return;
+        }
+        if (enabled) reader = new LiveReader();
+        setStatus(status);
+        if (status !== "live") setEdit(false);
+      });
+      if (!alive) return handle.remove();
+      await start();
     }
-    async function open() {
-      const saved: Roi[] = JSON.parse(localStorage.getItem(key) ?? "null") ?? defaults;
-      setZones(saved);
-      const listeners = await Promise.all([
-        native.addListener("stopped", interrupted),
-        native.addListener("frame", frame => {
-          try {
-            if (alive) onRead(reader.decode(frame), performance.now());
-          } catch {
-            interrupted();
-            void native.stop();
-          } finally {
-            void native.ack({ id: frame.id });
-          }
-        }),
-      ]);
-      if (!alive) return listeners.forEach(l => void l.remove());
-      handles.push(...listeners);
-      await native.start({ zones: saved });
-      if (alive) setStatus("live");
-    }
-    void open().catch(interrupted);
+    void connect().catch(() => {
+      if (alive) {
+        setError("No se pudo conectar al servicio de captura");
+        setStatus("retry");
+      }
+    });
     return () => {
       alive = false;
-      handles.forEach(l => void l.remove());
+      delete window.__apexFrame;
+      void handle?.remove();
       void native.stop();
     };
-  }, []);
+  }, [start]);
+
   useEffect(() => {
     if (status === "live") void native.update({ text, zones });
   }, [text, zones, status]);
-  if (status === "off") return null;
-  if (status === "manual") return <span role="alert" className="text-warn">Captura interrumpida · Modo manual</span>;
-  return <>
-    <button onClick={() => setEdit(true)}>Ajustar zonas</button>
-    <button onClick={() => void native.stop()}>Detener</button>
+
+  if (status === "web") return { controls: null, gate: null };
+  const gate = status !== "live" && (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
+      <p role="status">{status === "starting" ? "Esperando permisos de captura…" :
+        status === "stopped" ? "Captura detenida" : error || "Vuelve a autorizar la captura"}</p>
+      {status !== "starting" && <button className="rounded-xl bg-accent px-5 py-3 font-bold text-felt" onClick={start}>
+        {status === "stopped" ? "Iniciar captura" : "Reintentar"}
+      </button>}
+    </div>
+  );
+  const controls = <>
+    <button onClick={() => void native.copyLog().then(() => setCopy("Registro copiado"), () => setCopy("Error al copiar"))}>{copy}</button>
+    {status === "live" && <>
+      <button onClick={() => setEdit(true)}>Ajustar zonas</button>
+      <button onClick={() => void native.stop()}>Detener</button>
+    </>}
     {edit && <div className="fixed inset-0 z-30 overflow-auto bg-felt p-5 text-base">
       <h2>Zonas relativas · X, Y, ancho y alto</h2>
       {zones.map((zone, i) => <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
@@ -137,4 +200,5 @@ export function Capture({ receive, text }: { receive: (result: Observation, at: 
       <button className="p-4" onClick={() => { localStorage.setItem(key, JSON.stringify(zones)); setEdit(false); }}>Guardar</button>
     </div>}
   </>;
+  return { controls, gate };
 }

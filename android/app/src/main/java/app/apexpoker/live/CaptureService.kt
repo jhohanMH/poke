@@ -1,170 +1,246 @@
 package app.apexpoker.live
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
-import android.graphics.*
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.Image
-import android.media.ImageReader
-import android.media.projection.*
+import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.provider.Settings
-import android.util.Base64
 import android.util.DisplayMetrics
-import android.view.*
-import android.widget.TextView
-import com.getcapacitor.JSObject
-import org.json.JSONArray
-import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
+import android.view.WindowManager
 
 class CaptureService : Service() {
-    companion object { @Volatile var active: CaptureService? = null }
-    private val windows by lazy { getSystemService(WindowManager::class.java) }
-    private val worker = HandlerThread("Card crops")
-    private var projection: MediaProjection? = null
-    private var display: VirtualDisplay? = null
-    private var reader: ImageReader? = null
-    private var label: TextView? = null
-    private val flight = AtomicReference<String?>(null)
-    private var last = -125L
-    @Volatile private var zones = emptyList<Rect>()
-    private val metrics = DisplayMetrics()
-    private val callback = object : MediaProjection.Callback() {
-        override fun onStop() = stopSelf()
-        override fun onCapturedContentResize(width: Int, height: Int) {
-            if (width != metrics.widthPixels || height != metrics.heightPixels) stopSelf()
+    companion object {
+        var active: CaptureService? = null
+            private set
+
+        fun requested(context: Context) =
+            context.getSharedPreferences("capture", MODE_PRIVATE).getBoolean("requested", false)
+
+        fun remember(context: Context, enabled: Boolean) {
+            context.getSharedPreferences("capture", MODE_PRIVATE).edit().putBoolean("requested", enabled).apply()
         }
     }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var projection: MediaProjection? = null
+    private var callback: MediaProjection.Callback? = null
+    private var pump: FramePump? = null
+    private var bar: CaptureBar? = null
+    private var message = ""
+    private var firstSecond = false
+    private var retrying = false
+    private var hasFrame = false
+    private var stopping = false
+    val running get() = pump != null && !stopping
+    private fun log(message: String) = CaptureLog.record(this, message)
 
     override fun onBind(intent: Intent?) = null
 
+    override fun onCreate() {
+        super.onCreate()
+        active = this
+        log("Servicio creado, canDrawOverlays=${Settings.canDrawOverlays(this)}")
+    }
+
+    private fun foreground() {
+        val notifications = getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(NotificationChannel("live", "En vivo", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, "live")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("ApexPoker · Captura activa")
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Detener", stop).build())
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(7, notification)
+        }
+        log("Primer plano mediaProjection activo")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screen(): DisplayMetrics {
+        val windows = getSystemService(WindowManager::class.java)
+        return DisplayMetrics().apply {
+            windows.defaultDisplay.getRealMetrics(this)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bounds = windows.maximumWindowMetrics.bounds
+                widthPixels = bounds.width()
+                heightPixels = bounds.height()
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            val notifications = getSystemService(NotificationManager::class.java)
-            notifications.createNotificationChannel(NotificationChannel("live", "En vivo", NotificationManager.IMPORTANCE_LOW))
-            val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-            if (intent?.action == "stop" || active != null) {
+        if (intent?.action == "stop") {
+            finishCapture("Detener desde notificación")
+            return START_NOT_STICKY
+        }
+        if (intent == null) {
+            // START_STICKY no restaura la autorización. No guardar ni reutilizar el token.
+            if (!requested(this)) {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            startForeground(7, Notification.Builder(this, "live")
-                .setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("ApexPoker · Captura activa")
-                .addAction(Notification.Action.Builder(null, "Detener", stop).build()).setOngoing(true).build())
-            active = this
-            windows.defaultDisplay.getRealMetrics(metrics)
-            val w = metrics.widthPixels
-            val h = metrics.heightPixels
-            label = TextView(this).apply {
-                textSize = 80f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setBackgroundColor(0xBB101820.toInt())
-                visibility = View.GONE
-            }
-            val params = WindowManager.LayoutParams(w, h / 5, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP
-                y = h * 2 / 3
-                alpha = 0.79f
-            }
-            windows.addView(label, params)
-            update("", requireNotNull(intent?.getStringExtra("zones")))
-            val grant = requireNotNull(intent?.getParcelableExtra<Intent>("grant"))
+            recover("Reinicio del servicio tras muerte del proceso")
+            return START_STICKY
+        }
+        if (running) return START_STICKY
+        try {
+            stopping = false
+            main.removeCallbacksAndMessages(null)
+            foreground()
+            check(Settings.canDrawOverlays(this)) { "Sin permiso de superposición" }
+            val grant = requireNotNull(intent.getParcelableExtra<Intent>("grant"))
             val session = requireNotNull(getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(Activity.RESULT_OK, grant))
             projection = session
-            session.registerCallback(callback, Handler(mainLooper))
-            worker.start()
-            val source = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-            reader = source
-            source.setOnImageAvailableListener({ input ->
-                try { input.acquireLatestImage()?.use { capture(it) } }
-                catch (e: Exception) { stopSelf() }
-            }, Handler(worker.looper))
-            display = requireNotNull(session.createVirtualDisplay("Cards", w, h, metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, source.surface, null, null))
-        } catch (e: Exception) { stopSelf() }
-        return START_NOT_STICKY
+            val events = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    if (projection === session) recover("MediaProjection.onStop: permiso revocado o sesión finalizada")
+                }
+
+                override fun onCapturedContentResize(width: Int, height: Int) {
+                    if (projection !== session) return
+                    try {
+                        log("Contenido ${width}x$height")
+                        pump?.resize(width, height)
+                        bar?.resize(screen().heightPixels)
+                    } catch (e: Exception) {
+                        recover("Cambio de tamaño: $e")
+                    }
+                }
+            }
+            callback = events
+            session.registerCallback(events, main)
+            val metrics = screen()
+            log("Pantalla ${metrics.widthPixels}x${metrics.heightPixels} dpi=${metrics.densityDpi}")
+            if (bar == null) bar = CaptureBar(this, metrics.heightPixels)
+            firstSecond = true
+            retrying = false
+            hasFrame = false
+            message = ""
+            render()
+            log("Barra nativa visible: leyendo…")
+            main.postDelayed({ firstSecond = false; render() }, 1200L)
+            val loop = FramePump(this, metrics.densityDpi, requireNotNull(intent.getStringExtra("zones")))
+            pump = loop
+            loop.start(session, metrics.widthPixels, metrics.heightPixels)
+            remember(this, true)
+            CapturePlugin.current.get()?.state("live")
+        } catch (e: Exception) {
+            recover("Arranque: $e")
+        }
+        return START_STICKY
     }
 
     fun update(text: String?, json: String?) {
-        if (!Settings.canDrawOverlays(this)) return stopSelf()
+        if (!running) return
+        if (text != null) message = text
         if (json != null) {
             try {
-                val array = JSONArray(json)
-                require(array.length() == 7)
-                zones = List(7) { i ->
-                    val z = array.getJSONObject(i)
-                    val w = metrics.widthPixels
-                    val h = metrics.heightPixels
-                    val x = z.getDouble("x")
-                    val y = z.getDouble("y")
-                    val dx = z.getDouble("width")
-                    val dy = z.getDouble("height")
-                    require(dx in 0.01..0.25 && dy in 0.01..0.2 && x >= 0 && y >= 0 && x+dx <= 1 && y+dy <= 1)
-                    Rect((x*w).roundToInt(), (y*h).roundToInt(), ((x+dx)*w).roundToInt(), ((y+dy)*h).roundToInt())
-                }
-            } catch (e: Exception) { return stopSelf() }
-        }
-        label?.let {
-            if (text != null) it.text = text
-            it.visibility = if (it.text.isNotEmpty() && CapturePlugin.current.get()?.background == true) View.VISIBLE else View.GONE
-        }
-    }
-
-    fun ack(id: String?) {
-        val token = flight.get()
-        if (id == token) flight.compareAndSet(token, null)
-    }
-
-    private fun capture(image: Image) {
-        val plugin = CapturePlugin.current.get() ?: return stopSelf()
-        val now = SystemClock.elapsedRealtime()
-        if (!plugin.background || now - last < 125) return
-        if (flight.get() != null) {
-            if (now - last > 5000) stopSelf()
-            return
-        }
-        val id = now.toString()
-        flight.set(id)
-        last = now
-        val crops = JSONArray()
-        val plane = image.planes[0]
-        require(plane.pixelStride == 4)
-        for (zone in zones) {
-            val pixels = ByteBuffer.allocate(zone.width() * zone.height() * 4)
-            val src = plane.buffer.duplicate()
-            for (row in zone.top until zone.bottom) {
-                val offset = row * plane.rowStride + zone.left * 4
-                src.limit(offset + zone.width() * 4).position(offset)
-                pixels.put(src)
+                pump?.configure(json)
+            } catch (e: Exception) {
+                log("Error de zonas, se conservan las anteriores: $e")
             }
-            pixels.rewind()
-            val raw = Bitmap.createBitmap(zone.width(), zone.height(), Bitmap.Config.ARGB_8888)
-            raw.copyPixelsFromBuffer(pixels)
-            val tile = Bitmap.createScaledBitmap(raw, 128, 176, true)
-            val rgba = ByteBuffer.allocate(128 * 176 * 4)
-            tile.copyPixelsToBuffer(rgba)
-            crops.put(Base64.encodeToString(rgba.array(), Base64.NO_WRAP))
-            if (tile !== raw) tile.recycle()
-            raw.recycle()
         }
-        plugin.emit("frame", JSObject().apply { put("id", id); put("crops", crops) })
+        render()
+    }
+
+    fun checkOverlay(): Boolean {
+        if (Settings.canDrawOverlays(this)) return true
+        recover("canDrawOverlays=false")
+        return false
+    }
+
+    fun frameReady() {
+        if (!hasFrame) {
+            hasFrame = true
+            render()
+        }
+    }
+
+    fun frameStatus(retry: Boolean) {
+        retrying = retry
+        if (retry) hasFrame = false
+        render()
+    }
+
+    fun visibilityChanged() {
+        hasFrame = false
+        render()
+    }
+
+    private fun render() {
+        val background = CapturePlugin.current.get()?.background != false
+        val text = when {
+            projection == null -> "Reautoriza en ApexPoker"
+            firstSecond -> "leyendo…"
+            retrying -> "Reintentando…"
+            !hasFrame || message.isBlank() -> "leyendo…"
+            else -> message
+        }
+        // La vista propia tiene controles en el tercio inferior. Al salir se muestra siempre.
+        bar?.render(text, firstSecond || background)
+    }
+
+    private fun releaseProjection() {
+        val previous = projection
+        projection = null
+        main.removeCallbacksAndMessages(null)
+        pump?.close()
+        pump = null
+        if (previous != null) {
+            callback?.let { previous.unregisterCallback(it) }
+            previous.stop()
+        }
+        callback = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    fun recover(reason: String) {
+        if (stopping || active !== this) return
+        log("Recuperación: $reason")
+        releaseProjection()
+        firstSecond = false
+        if (Settings.canDrawOverlays(this) && bar == null) {
+            runCatching { bar = CaptureBar(this, screen().heightPixels) }
+                .onFailure { log("Error de barra: $it") }
+        }
+        render()
+        CapturePlugin.current.get()?.state("retry")
+        // Sin autorización vigente Android no permite seguir en primer plano como mediaProjection.
+        // Si el usuario vuelve más tarde el plugin conserva la solicitud de reautorización.
+        main.postDelayed({ if (!running) stopSelf() }, 60000L)
+    }
+
+    fun finishCapture(reason: String) {
+        log(reason)
+        stopping = true
+        remember(this, false)
+        CapturePlugin.current.get()?.state("stopped")
+        stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        finishCapture("Tarea cerrada")
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        log("Servicio destruido, solicitado=$stopping activo=$running")
+        val unexpected = running
         active = null
-        display?.release()
-        reader?.close()
-        worker.quitSafely()
-        projection?.unregisterCallback(callback)
-        projection?.stop()
-        label?.let { if (it.isAttachedToWindow) windows.removeView(it) }
-        CapturePlugin.current.get()?.emit("stopped")
+        releaseProjection()
+        runCatching { bar?.close() }.onFailure { log("Error al retirar barra: $it") }
+        bar = null
+        if (unexpected) CapturePlugin.current.get()?.state("retry")
         super.onDestroy()
     }
 }

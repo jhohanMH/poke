@@ -1,0 +1,101 @@
+// Prueba de la ruta completa en el emulador desechable de CI, sin una mesa ni datos personales.
+import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import assert from "node:assert/strict";
+
+const pkg = "app.apexpoker.live";
+const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", timeout: 20000 }).trim();
+const shell = (...args) => adb("shell", ...args);
+const log = () => shell("run-as", pkg, "cat", "no_backup/capture.log");
+const open = () => shell("am", "start", "-W", "-n", pkg + "/.MainActivity");
+
+async function waitFor(check, description) {
+  for (let i = 0; i < 30; i++) {
+    const found = await check();
+    if (found) return found;
+    await sleep(1000);
+  }
+  throw Error(description);
+}
+
+// Se desconecta el inspector antes de ir a segundo plano para probar el ciclo de vida real.
+async function click(name) {
+  const pid = shell("pidof", pkg);
+  adb("forward", "tcp:9222", "localabstract:webview_devtools_remote_" + pid);
+  const page = await waitFor(async () => {
+    try {
+      const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+      return pages.find(p => p.url.startsWith("https://localhost"));
+    } catch { return false; }
+  }, "WebView local no disponible");
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  try {
+    const expression = `(() => {
+      const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(name)});
+      if (!b || !b.getClientRects().length) return false;
+      b.click();
+      return true;
+    })()`;
+    await waitFor(() => new Promise(resolve => {
+      ws.onmessage = event => {
+        const response = JSON.parse(event.data);
+        if (response.id === 1) resolve(response.result?.result?.value);
+      };
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression } }));
+    }), "No se encontró " + name);
+  } finally {
+    ws.close();
+  }
+}
+
+async function acceptProjection() {
+  // El control positivo de SystemUI confirma el diálogo normal de MediaProjection.
+  for (let i = 0; i < 6; i++) {
+    await sleep(1000);
+    if (log().includes("Estado=live")) return;
+    shell("uiautomator", "dump", "/sdcard/permissions.xml");
+    const xml = shell("cat", "/sdcard/permissions.xml");
+    const nodes = xml.match(/<node [^>]*>/g) ?? [];
+    const positive = nodes.find(n => /package="com.android.systemui"/.test(n) &&
+      /resource-id="android:id\/button1"|text="(Start now|Start|Share screen|Share|Continue)"/i.test(n));
+    if (!positive) {
+      console.log(nodes.map(n => n.match(/text="([^"]*)"/)?.[1]).filter(Boolean));
+      continue;
+    }
+    const [x, y, right, bottom] = positive.match(/bounds="([^"]+)"/)[1].match(/\d+/g).map(Number);
+    shell("input", "tap", String((x + right) >> 1), String((y + bottom) >> 1));
+  }
+  throw Error("No se confirmó MediaProjection");
+}
+
+assert.equal(shell("getprop", "ro.kernel.qemu"), "1");
+adb("install", "-r", "app-debug.apk");
+try {
+  shell("appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow");
+  open();
+  await sleep(5000);
+  await click("En vivo");
+  await acceptProjection();
+  await waitFor(() => log().includes("Estado=live"), "No arrancó el servicio");
+  shell("am", "start", "-W", "-a", "android.settings.SETTINGS");
+  await waitFor(() => log().includes("Primer fotograma procesado"), "No llegó el primer lote");
+  const frames = () => Number([...log().matchAll(/JS=(\d+)/g)].at(-1)?.[1] ?? 0);
+  const first = frames();
+  for (let i = 0; i < 8; i++) {
+    const [a, b] = i % 2 ? ["450", "1150"] : ["1150", "450"];
+    shell("input", "swipe", "300", a, "300", b, "400");
+    await sleep(1100);
+  }
+  assert.ok(frames() > first + 2, "El WebView dejó de procesar recortes");
+  assert.match(shell("dumpsys", "window", "windows"), /ApexPoker En vivo/);
+  assert.doesNotMatch(log(), /Servicio destruido|Recuperación:/);
+  open();
+  await click("Copiar registro");
+  await waitFor(() => log().includes("Copiar registro"), "No se pudo solicitar el registro");
+  await click("Detener");
+  await waitFor(() => log().includes("Servicio destruido"), "No se detuvo el servicio");
+} finally {
+  console.log(log());
+  console.log(shell("logcat", "-d", "-b", "crash", "-t", "50"));
+}

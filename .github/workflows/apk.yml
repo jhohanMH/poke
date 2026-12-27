@@ -24,3 +24,28 @@ jobs:
           name: ApexPoker-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  background:
+    name: Captura en segundo plano (Android 15)
+    needs: debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: ApexPoker-debug
+      - name: Probar el APK publicado en un emulador limpio
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image" >/dev/null
+          echo no | avdmanager create avd -n apex -k "$image" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd apex -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -cores 2 > /tmp/avd.log 2>&1 &
+          trap 'tail -30 /tmp/avd.log; adb emu kill || true' EXIT
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          node scripts/android-smoke.mjs

@@ -16,7 +16,7 @@ import { arrivalsFor, arrivalText, startOf } from "../preflop/arrival";
 import { PaceNote, type PaceInfo } from "../strategy/PaceNote";
 import { useStrategy } from "../strategy/useStrategy";
 import { useBack } from "../useBack";
-import { Capture, type Observation } from "./Capture";
+import { useCapture, type Observation } from "./Capture";
 import { CardPad } from "./CardPad";
 
 /** Cartas que hay en la mesa al terminar cada paso. */
@@ -228,15 +228,15 @@ export function Live({ onClose }: { onClose: () => void }) {
     : needsLine ? "Línea"
     : adding ? (cards.length >= 2 && cards.length < 5 ? advice?.text : "") ?? ""
     : main && answer && answer.data.rarest >= ASSUMPTIONS.unknown ? order(main.move, main.toCall) : "";
+  const { controls, gate } = useCapture(receive, table ? overlay : "Elige mesa");
   const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Modo en vivo" className="fixed inset-0 z-20 flex h-dvh flex-col gap-2 overflow-hidden bg-felt px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted">
-        <Capture receive={receive} text={overlay} />
-        <span className="leading-snug">Modo en vivo. Para practicar o donde se permita ayuda.</span>
+        {controls ?? <span className="leading-snug">Modo en vivo. Para practicar o donde se permita ayuda.</span>}
         <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-ink">Salir</button>
       </header>
-      {!table ? (
+      {gate || (!table ? (
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5">
           {(["torneo", "cash"] as const).map((format) => (
             <div key={format} role="group" aria-label={format === "torneo" ? "Torneo" : "Cash"} className="flex flex-col gap-2">
@@ -283,7 +283,7 @@ export function Live({ onClose }: { onClose: () => void }) {
             <Verdict main={main} lines={plan} answer={answer} left={strategy.left} error={error} seat={start?.seat ?? 0} last={cards.length === 7} onNext={next} onAgain={again} />
           )}
         </div>
-      )}
+      ))}
     </div>
   );
 }
