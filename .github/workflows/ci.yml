@@ -1,0 +1,62 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Tipos, run: npm run typecheck }
+          - { name: Lint, run: npm run lint }
+          - { name: Unitarias y regresión, run: npm test }
+          - { name: Evaluador completo, run: npx tsx bench/full-enum.ts }
+          - { name: Motor de Rust, run: cargo test --release --manifest-path engine/Cargo.toml && node scripts/build-engine.mjs --check }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: ${{ matrix.run }}
+  # Entero, y tiene que dar lo mismo, cifra a cifra, que el informe guardado. Solo se salta si aquí mismo ya se
+  # aprobó exactamente esto: la huella cubre el motor, los menús, los límites, las situaciones y el arnés.
+  ev:
+    name: EV validado
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - id: seal
+        run: echo "seal=$(npx tsx scripts/validate-ev.mts --seal)" >> "$GITHUB_OUTPUT"
+      - id: passed
+        uses: actions/cache@v4
+        with: { path: .ev-passed, key: "ev-${{ steps.seal.outputs.seal }}-${{ hashFiles('validation/report.json') }}" }
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: npm run validate -- --again && touch .ev-passed
+      - run: npm run validate
+  browser:
+    name: Build e integración
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg
+      - run: npm run test:browser

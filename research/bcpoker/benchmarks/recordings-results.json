@@ -1,0 +1,326 @@
+{
+ "fps": 10,
+ "still": {
+  "dev": {
+   "cardsShown": 116,
+   "correct": 116,
+   "missed": 0,
+   "wrong": 0,
+   "emptySlots": 87,
+   "falsePositives": 0
+  },
+  "val": {
+   "cardsShown": 184,
+   "correct": 184,
+   "missed": 0,
+   "wrong": 0,
+   "emptySlots": 96,
+   "falsePositives": 0
+  }
+ },
+ "money": {
+  "dev": {
+   "n": 34,
+   "correct": 33,
+   "rejected": 1,
+   "wrong": 0
+  },
+  "val": {
+   "n": 32,
+   "correct": 32,
+   "rejected": 0,
+   "wrong": 0
+  }
+ },
+ "stream": {
+  "dev": {
+   "frames": 4340,
+   "accepted": 10566,
+   "wrong": 12
+  },
+  "val": {
+   "frames": 4109,
+   "accepted": 16790,
+   "wrong": 9
+  },
+  "outsideHands": {
+   "frames": 1936,
+   "accepted": 0
+  }
+ },
+ "tables": {
+  "dev": {
+   "hands": 7,
+   "exact": 7,
+   "button": 7,
+   "actions": 66,
+   "actionsRight": 66,
+   "extraActions": 0,
+   "inferredChecks": 2,
+   "shown": 14,
+   "shownRight": 14,
+   "shownWrong": 0,
+   "winners": 9,
+   "winnersRight": 9,
+   "winnersWrong": 0,
+   "flagged": 0
+  },
+  "val": {
+   "hands": 6,
+   "exact": 6,
+   "button": 6,
+   "actions": 75,
+   "actionsRight": 75,
+   "extraActions": 0,
+   "inferredChecks": 11,
+   "shown": 6,
+   "shownRight": 6,
+   "shownWrong": 0,
+   "winners": 6,
+   "winnersRight": 5,
+   "winnersWrong": 0,
+   "flagged": 0
+  }
+ },
+ "hands": {
+  "dev": "8/8",
+  "val": "6/6"
+ },
+ "confidence": {
+  "clean": {
+   "dev": {
+    "cards": 48,
+    "right": 48,
+    "marked": 0,
+    "wrongUnmarked": 0,
+    "lostUnmarked": 0,
+    "lowest": 0.946
+   },
+   "val": {
+    "cards": 37,
+    "right": 37,
+    "marked": 2,
+    "wrongUnmarked": 0,
+    "lostUnmarked": 0,
+    "lowest": 0.744
+   }
+  },
+  "covered": {
+   "dev": {
+    "cards": 48,
+    "right": 0,
+    "marked": 48,
+    "wrongUnmarked": 0,
+    "lostUnmarked": 0,
+    "lowest": 0
+   },
+   "val": {
+    "cards": 37,
+    "right": 0,
+    "marked": 37,
+    "wrongUnmarked": 0,
+    "lostUnmarked": 0,
+    "lowest": 0
+   }
+  }
+ },
+ "latencyMs": {
+  "p50": 0.51,
+  "p95": 2.85,
+  "p99": 6.84,
+  "note": "Solo análisis del mosaico, Node en servidor x86; no incluye decodificar"
+ },
+ "withSeatsMs": {
+  "p50": 1.55,
+  "p95": 7.62,
+  "note": "Uno de cada dos fotogramas lee además los nueve asientos"
+ },
+ "heapMb": {
+  "first": 10,
+  "last": 17,
+  "max": 20
+ },
+ "recovered": [
+  {
+   "id": "v1-00",
+   "split": "dev",
+   "ok": true,
+   "hero": "",
+   "board": "Tc 9c 5s 2h 5c",
+   "start": 104.8,
+   "end": 113.7,
+   "streets": "3@104.8 4@106.6 5@108.0",
+   "pots": "12370 0"
+  },
+  {
+   "id": "v1-01",
+   "split": "dev",
+   "ok": true,
+   "hero": "9h Tc",
+   "board": "Ad Kh 3h 5c",
+   "start": 117.8,
+   "end": 206.4,
+   "streets": "3@173.5 4@185.9",
+   "pots": "800 1120 1440 2560 3520 5440 7254 0"
+  },
+  {
+   "id": "v1-02",
+   "split": "dev",
+   "ok": true,
+   "hero": "Ts As",
+   "board": "Ah Qd 3d Td 3s",
+   "start": 209.8,
+   "end": 271.8,
+   "streets": "3@263.0 4@264.7 5@266.3",
+   "pots": "800 1120 19460 29380 47410 0"
+  },
+  {
+   "id": "v1-03",
+   "split": "dev",
+   "ok": true,
+   "hero": "Qd 6c",
+   "board": "",
+   "start": 275.3,
+   "end": 305.6,
+   "streets": "",
+   "pots": "720 11690 0"
+  },
+  {
+   "id": "v1-04",
+   "split": "dev",
+   "ok": true,
+   "hero": "5d 4s",
+   "board": "Ac Qd Ks Td 5h",
+   "start": 309.1,
+   "end": 345.1,
+   "streets": "3@336.3 4@338.0 5@339.4",
+   "pots": "800 2080 13410 22090 0"
+  },
+  {
+   "id": "v1-05",
+   "split": "dev",
+   "ok": true,
+   "hero": "5d Qc",
+   "board": "2d Tc Js 3s Qs",
+   "start": 348.6,
+   "end": 400.2,
+   "streets": "3@391.4 4@393.1 5@394.7",
+   "pots": "760 10680 20440 0"
+  },
+  {
+   "id": "v1-06",
+   "split": "dev",
+   "ok": true,
+   "hero": "6d Qd",
+   "board": "7h 3d 5d As 2s",
+   "start": 403.7,
+   "end": 453.6,
+   "streets": "3@444.6 4@446.6 5@447.9",
+   "pots": "1140 2340 3540 4740 14850 24310 42560 45470 0"
+  },
+  {
+   "id": "v1-07",
+   "split": "dev",
+   "ok": true,
+   "hero": "6d 2s",
+   "board": "4d Ad 9d 5d 4s",
+   "start": 457.1,
+   "end": 488.4,
+   "streets": "3@479.7 4@481.4 5@482.9",
+   "pots": "1080 26680 33320 58440 0"
+  },
+  {
+   "id": "v1-08",
+   "split": "val",
+   "ok": true,
+   "hero": "Td 7s",
+   "board": "Jc 9d 5s 3s 9s",
+   "start": 491.9,
+   "end": 574.5,
+   "streets": "3@508.7 4@524.0 5@537.9",
+   "pots": "1020 1500 1740 2610 0"
+  },
+  {
+   "id": "v1-09",
+   "split": "val",
+   "ok": true,
+   "hero": "5c Kc",
+   "board": "Qd Th 4h 6h Ac",
+   "start": 578,
+   "end": 656.2,
+   "streets": "3@607.6 4@638.4 5@645.7",
+   "pots": "1200 1680 2160 2400 2880 4469 5578 9762 13940 17630 0"
+  },
+  {
+   "id": "v1-10",
+   "split": "val",
+   "ok": true,
+   "hero": "Qc 9h",
+   "board": "",
+   "start": 659.8,
+   "end": 702.2,
+   "streets": "",
+   "pots": "1140 1620 105840 0"
+  },
+  {
+   "id": "v1-11",
+   "split": "val",
+   "ok": true,
+   "hero": "9d Ad",
+   "board": "Kh Qd 9h Jc 9c",
+   "start": 705.7,
+   "end": 752.2,
+   "streets": "3@744.8 4@746.6 5@748.0",
+   "pots": "2000 107740 116160 0"
+  },
+  {
+   "id": "v2-01",
+   "split": "val",
+   "ok": true,
+   "hero": "Kd 5d",
+   "board": "Td 2s Kh 2d 8c",
+   "start": 84.1,
+   "end": 182.2,
+   "streets": "3@105.1 4@130.0 5@151.9",
+   "pots": "0.07 0.32 0.52 1.04 1.56 2.73 4.32 4.74 0"
+  },
+  {
+   "id": "v2-02",
+   "split": "val",
+   "ok": true,
+   "hero": "Th 2d",
+   "board": "8h 3d Qc Kh 8d",
+   "start": 186.4,
+   "end": 226,
+   "streets": "3@198.3 4@212.6 5@217.7",
+   "pots": "0.12 0.22 0.34 0.44"
+  }
+ ],
+ "problems": [
+  "v1 280s pots: 11.69K -> null",
+  "v1 104.2s flop1: Tc -> 5s",
+  "v1 104.3s flop1: Tc -> 5s",
+  "v1 173.0s flop1: Ad -> 3h",
+  "v1 262.4s flop1: Ah -> 3d",
+  "v1 262.5s flop1: Ah -> 3d",
+  "v1 335.7s flop1: Ac -> Ks",
+  "v1 390.8s flop1: 2d -> Js",
+  "v1 444.0s flop1: 7h -> 5d",
+  "v1 444.1s flop1: 7h -> 5d",
+  "v1 479.1s flop1: 4d -> 9d",
+  "v1 479.2s flop1: 4d -> 9d",
+  "v1 479.3s flop2: Ad -> 9d",
+  "v1 508.1s flop1: Jc -> 5s",
+  "v1 508.2s flop1: Jc -> 5s",
+  "v1 607.0s flop1: Qd -> 4h",
+  "v1 607.1s flop1: Qd -> 4h",
+  "v1 744.2s flop1: Kh -> 9h",
+  "v1-11 flop3: dudosa sin estarlo, 59 de 72",
+  "v1-11 river: dudosa sin estarlo, 28 de 37",
+  "v1-11: gana H -> nadie",
+  "v2 104.5s flop1: Td -> Kh",
+  "v2 104.6s flop1: Td -> Kh",
+  "v2 197.7s flop1: 8h -> Qc",
+  "v2 197.8s flop1: 8h -> Qc"
+ ]
+}

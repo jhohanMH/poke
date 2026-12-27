@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --color-felt: #07130e;
+  --color-panel: #0e1f18;
+  --color-ink: #e8f3ed;
+  --color-muted: #8fa89b;
+  --color-accent: #34d399;
+  --color-warn: #fbbf77;
+  --color-paper: #f4f4f2;
+  --color-club: #14713f;
+  --color-diamond: #1559c4;
+  --color-heart: #bd1328;
+  --color-spade: #17191c;
+}
+
+body {
+  background: var(--color-felt);
+  color: var(--color-ink);
+  overscroll-behavior: none;
+}
+
+/* Elimina la espera del doble toque en móvil. */
+button {
+  touch-action: manipulation;
+}
+
+body { background: radial-gradient(ellipse at top, #102b23, transparent 580px), var(--color-felt); }
+button:not(:disabled), summary { cursor: pointer; }
+button:active:not(:disabled) { filter: brightness(1.2); }
+:focus-visible { outline: 2px solid #8bf7c9; outline-offset: 3px; }
+.coach { font-variant-numeric: tabular-nums; }
+.coach-table {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.55rem;
+  border: 1px solid #38755e;
+  background:
+    repeating-linear-gradient(120deg,#fcfff902 0 1px,transparent 1px 4px),
+    radial-gradient(ellipse at 50% 26%,#207554,#0f4937 65%,#0b3027);
+  padding: 1rem;
+  box-shadow: inset 0 0 20px #04241d60,0 10px 24px #0002;
+}
+.coach-table::before {
+  content: ""; position:absolute; inset:5px; pointer-events:none;
+  border:1px solid #dfcd8728; border-radius:1.25rem;
+}
+.coach .chips {
+  width:17px;height:17px;border:3px dashed #ffedbb;
+  background:#ad661f;border-radius:100%;box-shadow:0 2px #985521,0 3px #f9cf75,0 4px #6e4525;
+}
+.coach .board, .coach .pocket { display:flex; justify-content:center; gap:clamp(4px,1.4vw,8px); }
+.coach .board > span, .coach .pocket > span {
+  width: min(16.8%, 58px); aspect-ratio: 5/7;
+  border-radius:7px; box-shadow:0 4px 6px #041b1838,0 2px #becac1;
+}
+.coach .board .future { border:1px dashed #bbe3c55c; box-shadow:none; background:#03211726; }
+.coach .pocket { gap:0; }
+.coach .pocket > span { width:clamp(47px,14vw,60px); transform:rotate(-7deg); }
+.coach .pocket > span + span { margin-left:-6px; transform:rotate(7deg); }
+.coach .choice, .coach .primary {
+  font-weight:650; min-height:52px; padding:.6rem .35rem; border-radius:14px;
+  background:#16392e; color:#eefbf5; border:1px solid #326150; flex:1;
+  font-size:clamp(.86rem,3.7vw,1rem);
+}
+.coach .choice:last-child, .coach .primary { background:#6cecbd; border-color:#6cecbd; color:#092c22; }
+.coach .primary { width:100%; font-size:1rem; }

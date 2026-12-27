@@ -1,0 +1,400 @@
+{
+ "consulted_on": "2026-12-25",
+ "excluded_homonyms": [
+  "Canal de YouTube 'BCPoker' (partidas presenciales; no parece la plataforma, juzgado solo por títulos)",
+  "BC Poker Championships (Columbia Británica)",
+  "BC Poker Fest (Brasil)"
+ ],
+ "sources": [
+  {
+   "id": "O1",
+   "url": "https://guides.bcpoker.com/guidebook/bc-poker-app-download/",
+   "kind": "guía",
+   "official": true,
+   "access": "extractos",
+   "date": "2026-09-16",
+   "date_basis": "dateModified",
+   "notes": "Móvil vertical, 4 mesas, BC Shield, KECCAK-256"
+  },
+  {
+   "id": "O2",
+   "url": "https://guides.bcpoker.com/guidebook/bc-poker-review/",
+   "kind": "guía",
+   "official": true,
+   "access": "extractos",
+   "date": "2026-11-02",
+   "date_basis": "dateModified",
+   "notes": "BC Shield desde 2026; capturas de lobby en iPhone"
+  },
+  {
+   "id": "O3",
+   "url": "https://guides.bcpoker.com/guidebook/bc-poker-aof-sit-go/",
+   "kind": "guía",
+   "official": true,
+   "access": "extractos",
+   "date": "2026-10-15",
+   "date_basis": "dateModified",
+   "notes": "AoF Sit & Go, hasta 4 mesas"
+  },
+  {
+   "id": "O4",
+   "url": "https://guides.bcpoker.com/guidebook/bc-poker-spin-go/",
+   "kind": "guía",
+   "official": true,
+   "access": "solo imágenes",
+   "date": "2026-06-04",
+   "date_basis": "dateModified",
+   "notes": "Lobby Spin & Go en iPhone"
+  },
+  {
+   "id": "O5",
+   "url": "https://bcpoker.com/",
+   "kind": "web",
+   "official": true,
+   "access": "inaccesible (HTTP 403)",
+   "date": null,
+   "date_basis": null,
+   "notes": "No se eludió el bloqueo. Términos oficiales no leídos"
+  },
+  {
+   "id": "I1",
+   "url": "https://www.pokerscout.com/wp-content/uploads/2025/11/BCPoker-Mobile-App.png",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo y medida",
+   "date": "2025-11-26",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "mobile-2025-11; publicada en https://www.cardplayer.com/online-poker/bcpoker"
+  },
+  {
+   "id": "I2",
+   "url": "https://beastsofpoker.com/wp-content/uploads/2025/11/NL1000-table.png",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo y medida",
+   "date": "2025-12-01",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "desktop-2025-12; publicada en https://beastsofpoker.com/bcpoker-review/"
+  },
+  {
+   "id": "I3",
+   "url": "https://www.cardplayer.com/wp-content/uploads/2026/01/Multi-table-Launch-29-Jan-2026.png",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo y medida",
+   "date": "2026-01-31",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "desktop-2026-01; publicada en https://www.cardplayer.com/poker-news/1634992-bcpoker-unveils-major-platform-upgrade-with-multi-table-play-revamped-mobile-app-and-expanded-rewards"
+  },
+  {
+   "id": "I4",
+   "url": "https://storage.uploads.highrollpoker.com/cdn-cgi/image/fit=scale-down,format=auto,quality=85,width=1600/admin/pages/de356367-ae9d-4733-b200-1f968b6c35d8.webp",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo y medida",
+   "date": "2026-04-26",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "mobileweb-2026-04; publicada en https://highrollpoker.com/guides/bc-poker-review"
+  },
+  {
+   "id": "I5",
+   "url": "https://www.vip-grinders.com/wp-content/uploads/2025/04/bcpoker-verify-hand-fairness-1600x951.webp",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo y medida",
+   "date": "2026-11-03",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "mac-2026-11; publicada en https://www.vip-grinders.com/rakeback-deals/bcpoker-review/"
+  },
+  {
+   "id": "I6",
+   "url": "https://storage.uploads.highrollpoker.com/cdn-cgi/image/fit=scale-down,format=auto,quality=85,width=1600/admin/pages/58d47c0f-c60c-4659-beb6-9480614fbc1e.webp",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo",
+   "date": "2026-04-26",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "Mesa de 8, escritorio, preflop"
+  },
+  {
+   "id": "I7",
+   "url": "https://www.vip-grinders.com/wp-content/uploads/2025/04/bcpoker-hud-player-profile-1600x1141.webp",
+   "kind": "captura",
+   "official": false,
+   "access": "vista a tamaño completo",
+   "date": "2026-11-03",
+   "date_basis": "Last-Modified HTTP (subida, no captura)",
+   "notes": "Cliente Mac, stacks en BB, fichas nuevas, perfil"
+  },
+  {
+   "id": "I8",
+   "url": "https://cardplayerlifestyle.com/wp-content/uploads/2025/11/BCPoker-3.png",
+   "kind": "captura promocional",
+   "official": false,
+   "access": "vista a tamaño completo",
+   "date": "2025-11",
+   "date_basis": "ruta del archivo",
+   "notes": "Showdown: YOU WIN, cartas no usadas atenuadas"
+  },
+  {
+   "id": "V1",
+   "url": "https://www.youtube.com/watch?v=_vszIlf5c30",
+   "kind": "video",
+   "official": false,
+   "access": "descargado; revisada una hoja de 12 fotogramas de 26 s",
+   "date": "2026-02-03",
+   "date_basis": "fecha de subida",
+   "notes": "Cuenta en escritorio: historial, perfil, caja. No muestra mesas"
+  },
+  {
+   "id": "V2",
+   "url": "https://www.youtube.com/watch?v=nFNKU9OAlrU",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "mesa, YOU WIN, cartas propias, español/portugués"
+  },
+  {
+   "id": "V3",
+   "url": "https://www.youtube.com/watch?v=r_MIekTusmQ",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "mesa de 8, preflop; el streamer tapa sus cartas"
+  },
+  {
+   "id": "V4",
+   "url": "https://www.youtube.com/watch?v=adX20ri0gyA",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "mesa, all-in; un rótulo del stream dice IgnitionPoker aunque el banner del cliente dice BCPoker"
+  },
+  {
+   "id": "V5",
+   "url": "https://www.youtube.com/watch?v=JYKqFwZPxDI",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "lobby de torneos"
+  },
+  {
+   "id": "V6",
+   "url": "https://www.youtube.com/watch?v=NWzPwzD2Nkg",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "ficha de torneo"
+  },
+  {
+   "id": "V7",
+   "url": "https://www.youtube.com/watch?v=MwPXnV5vPNc",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": "2026-05-29",
+   "date_basis": "fecha de subida",
+   "notes": "Miniaturas sin interfaz"
+  },
+  {
+   "id": "V8",
+   "url": "https://www.youtube.com/watch?v=Scs6XdyhEWo",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "Miniaturas sin interfaz"
+  },
+  {
+   "id": "V9",
+   "url": "https://www.youtube.com/watch?v=05uvZ-ARAXw",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "Miniaturas sin interfaz"
+  },
+  {
+   "id": "V10",
+   "url": "https://www.youtube.com/watch?v=08nUQ7lw7q4",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "Miniaturas sin interfaz"
+  },
+  {
+   "id": "V11",
+   "url": "https://www.youtube.com/watch?v=9QK6dQyjI9o",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "Miniaturas sin interfaz"
+  },
+  {
+   "id": "V12",
+   "url": "https://www.youtube.com/watch?v=1CBQl04RR-E",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "Miniaturas sin mesa"
+  },
+  {
+   "id": "V13",
+   "url": "https://www.youtube.com/watch?v=wo0A6FHFK2k",
+   "kind": "video",
+   "official": false,
+   "access": "SOLO miniaturas públicas; video NO visto",
+   "date": "2024-03-12",
+   "date_basis": "fecha de subida",
+   "notes": "Miniaturas del casino BC.GAME, no de BCPoker"
+  },
+  {
+   "id": "V14",
+   "url": "https://www.youtube.com/watch?v=H8QpNFk-ewo",
+   "kind": "video",
+   "official": false,
+   "access": "solo título; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "YouTube respondió 429"
+  },
+  {
+   "id": "V15",
+   "url": "https://www.youtube.com/watch?v=bQ_-CEcFpK0",
+   "kind": "video",
+   "official": false,
+   "access": "solo título; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "YouTube respondió 429"
+  },
+  {
+   "id": "V16",
+   "url": "https://www.youtube.com/watch?v=wxbj6O-vY84",
+   "kind": "video",
+   "official": false,
+   "access": "solo título; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "YouTube respondió 429"
+  },
+  {
+   "id": "V17",
+   "url": "https://www.youtube.com/watch?v=X7tpo3Zpowg",
+   "kind": "video",
+   "official": false,
+   "access": "solo título; video NO visto",
+   "date": null,
+   "date_basis": null,
+   "notes": "YouTube respondió 429"
+  },
+  {
+   "id": "R1",
+   "url": "https://www.cardplayer.com/poker-news/1634992-bcpoker-unveils-major-platform-upgrade-with-multi-table-play-revamped-mobile-app-and-expanded-rewards",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente",
+   "date": "2026-01-31",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R2",
+   "url": "https://www.pokerstrategy.com/news/pokerstrategy/Poker-Meets-Power-Play-BCPoker-Levels-Up_139130/",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente",
+   "date": "2026-02-20",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R3",
+   "url": "https://www.vip-grinders.com/rakeback-deals/bcpoker-review/",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente; página truncada, resto por resumen",
+   "date": "2026-12-22",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R4",
+   "url": "https://www.cardplayer.com/online-poker/bcpoker",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente",
+   "date": "2026-12-18",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R5",
+   "url": "https://www.primedope.com/poker-rooms/bc-poker-review/",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente",
+   "date": "2026-09",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R6",
+   "url": "https://betting.bc.game/guidebook/guide-to-bc-poker-app/",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída por un subagente",
+   "date": "2026-07-12",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R7",
+   "url": "https://highrollpoker.com/guides/bc-poker-review",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "extractos",
+   "date": "2026-06-27",
+   "date_basis": "fecha indicada en la página",
+   "notes": ""
+  },
+  {
+   "id": "R8",
+   "url": "https://pokerlife.com.br/noticias/bcpoker-lanca-atualizacao-mudancas-interface-satelites",
+   "kind": "reseña o noticia",
+   "official": false,
+   "access": "leída",
+   "date": "2026-08-06",
+   "date_basis": "fecha indicada en la página",
+   "notes": "Cita el anuncio de @bcpokerofficial: centro de eventos, audio, mini app de Telegram, satélites"
+  },
+  {
+   "id": "G1",
+   "url": null,
+   "kind": "grabación propia",
+   "official": false,
+   "access": "analizada completa",
+   "date": "2026-12-25",
+   "date_basis": "metadatos",
+   "notes": "v1 y v2 en evidence/recordings.json; no publicadas"
+  }
+ ]
+}
