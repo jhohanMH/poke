@@ -1,0 +1,6 @@
+{
+  "name": "ApexPoker con Venice",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "postCreateCommand": "npm install -g opencode-ai && npm ci",
+  "secrets": { "VENICE_API_KEY": { "description": "Clave API de Venice" } }
+}
