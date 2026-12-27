@@ -1,0 +1,99 @@
+# Atlas de la interfaz
+
+| Archivo | Qué es |
+| --- | --- |
+| `bcpoker-torneo-8.json` | Freeroll, 8 puestos (`v1`) |
+| `bcpoker-cash-6.json` | Cash en dólares, 6 puestos (`v2`) |
+| `estados.md`, `ambiguedades.md` | Qué aparece y cuándo; qué engaña |
+| `frames/` | Cada caja dibujada en sus tres fotogramas de respaldo, con nombres y avatares difuminados |
+| `extractor.ts`, `probar.mts`, `verdad.json` | Extractor, prueba y 67 fotogramas anotados a ojo |
+
+Además del esquema pedido, cada caja lleva `evidencia` (sus tres fotogramas) y, si se repite por puesto, `asiento`. `extra` reúne cajas que no estaban en la lista y hacen falta para narrar. `no_legible` dice qué no se puede leer y por qué.
+
+## Alcance
+
+- **Solo dos videos.** El tercero no se ha mirado, como se pidió.
+- **Los dos comparten esqueleto:** `pot`, botones, `hero_stack`, `hero_cards`, `board_N` y las filas de arriba y abajo están en el mismo píxel. Cambian el número de puestos y la altura de la fila alta, y por eso son dos archivos.
+- **El fallo descrito (bote en y≈740, importe a pagar en y≈1485) no ocurre en ninguno de los dos.** Aquí están en y≈922 y y≈1852. Esas medidas son de otro diseño, que este atlas **no cubre**.
+- Que torneo sea siempre 8 y cash siempre 6 es una coincidencia de estos videos, no una regla. El extractor decide por las placas de fichas, no por el modo.
+
+## Diferencias con el perfil actual (`src/vision/profiles/bcpoker-mobile.ts`)
+
+| Elemento | Perfil actual | Atlas | Fotogramas |
+| --- | --- | --- | --- |
+| `pot`, `hero_stack`, `hero_cards`, `board_N` | Correctos en los dos diseños | Sin cambios | v1@168, v1@630, v2@203 |
+| Asientos | Una lista que mezcla las filas y 761 y y 802 | Una lista por diseño, con el asiento numerado | v1@168 (761), v2@98 (802) |
+| `call`, `arrow` | No existen | 687,1783,138,138, con estado | v1@168, v1@196, v2@98 |
+| `raise` | No existe | 471,1768,138,138 | v1@168, v1@672, v2@175 |
+| `bet_seat_D` | No existe; se deduce de lo que baja cada montón | 160x48 junto a cada asiento | v1@434, v2@28 |
+| `clock` | No existe | 56x46 sobre el avatar | v1@140, v2@70 |
+| `blinds_text`, `ante_text` | No existen | 320,998,440,44 y 380,998,320,44 | v1@168, v2@98 |
+| `dealer_button` de cada asiento | Zona a la altura de la placa | 56x56, una por puesto observado | v1@75, v1@322, v2@42 |
+
+## Resultados
+
+```
+npx tsx research/layout-atlas/probar.mts v1=torneo.mp4 v2=cash.mp4 [v3=otra.mp4]
+```
+
+| Elemento | Aciertos | Vacíos bien | Rechazos | Errores |
+| --- | --- | --- | --- | --- |
+| pot | 62 | 0 | 5 | 0 |
+| hero_stack | 66 | 1 | 0 | 0 |
+| seat_stack_1 | 66 | 0 | 0 | 0 |
+| seat_stack_2 | 40 | 26 | 0 | 0 |
+| seat_stack_3 | 51 | 16 | 0 | 0 |
+| seat_stack_4 | 64 | 2 | 1 | 0 |
+| seat_stack_5 | 64 | 3 | 0 | 0 |
+| seat_stack_6 | 39 | 0 | 0 | 0 |
+| seat_stack_7 | 39 | 0 | 0 | 0 |
+| bet_seat_0 | 18 | 49 | 0 | 0 |
+| bet_seat_1 | 22 | 45 | 0 | 0 |
+| bet_seat_2 | 12 | 27 | 0 | 0 |
+| bet_seat_3 | 10 | 57 | 0 | 0 |
+| bet_seat_4 | 18 | 49 | 0 | 0 |
+| bet_seat_5 | 24 | 43 | 0 | 0 |
+| bet_seat_6 | 16 | 23 | 0 | 0 |
+| bet_seat_7 | 18 | 21 | 0 | 0 |
+| dealer_button | 67 | 0 | 0 | 0 |
+| call | 11 | 56 | 0 | 0 |
+| arrow | 15 | 51 | 1 | 0 |
+| raise | 11 | 56 | 0 | 0 |
+| clock | 44 | 341 | 0 | 0 |
+| hero_cards | 96 | 38 | 0 | 0 |
+| board_1 | 25 | 42 | 0 | 0 |
+| board_2 | 25 | 42 | 0 | 0 |
+| board_3 | 25 | 42 | 0 | 0 |
+| board_4 | 15 | 52 | 0 | 0 |
+| board_5 | 8 | 58 | 0 | 0 |
+| blinds_text | 67 | 0 | 0 | 0 |
+| ante_text | 39 | 0 | 0 | 0 |
+| **Total** | 1077 | 1140 | 7 | 0 |
+
+Rechazos:
+
+- v1@249 seat_stack_4: es 0, lee null
+- v1@252 pot: es 29380, lee null
+- v1@364 pot: es 10680, lee null
+- v1@492 arrow: es arrow gris_preseleccion, lee null
+- v1@672 pot: es 105840, lee null
+- v2@175 pot: es 4.32, lee null
+- v2@196 pot: es 0.34, lee null
+
+De los 67 fotogramas, 26 son de examen: se anotaron antes de pasarles el extractor. En ellos no hubo lecturas falsas. La única que salió fue el «27» de v2@175, de los otros 41, y está corregida.
+
+**Videos enteros, a dos lecturas por segundo**, antes de las dos últimas correcciones (lobby y cuenta atrás):
+
+| Comprobación | Resultado |
+| --- | --- |
+| Diseño reconocido | En todos los fotogramas anotados |
+| Cartas frente a las 14 manos ya anotadas | 5.468 bien, **1 falsa** (v1@262.0, flop apilado) |
+| Total = recogido + apuestas | 505 comprobados: 405 cuadran, 94 difieren porque hay bote lateral y 6 no cuadran: 5 con fichas en movimiento y 1 porque mi comprobación recortaba el número recogido |
+| Sin comprobar así | En el resto no se leyó uno de los dos números |
+| Fuera de la mesa | Un «3» suelto en el lobby, corregido |
+
+## Límites
+
+- Un solo móvil, 1080x2340, en español, con el tema que se ve en los videos.
+- Lee **un fotograma cada vez**. Para hablar en voz alta falta exigir que cada dato se mantenga (0,5 s): sin eso, el flop apilado puede dar una carta falsa.
+- La verdad la anotó quien escribió el extractor; nadie más la ha revisado.
