@@ -25,9 +25,8 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
 4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
-6. **Uso como entrenador.** No añadir funciones para ocultar la app ni para usarla a escondidas en partidas reales. El modo en vivo se rellena a mano, se ve de lejos y avisa de que es para practicar o donde se permita ayuda: no leer la mesa por él. Con una sesión abierta la app no da ningún consejo ni deja llegar a él: solo reloj, dinero y manos marcadas.
-7. **El EV sale de una solución o no sale.** Prohibido rellenar un hueco con una estimación: si `src/solver/verdict.ts` niega la cifra, se dice por qué y se razona con rangos, mesa y bloqueadores. La redacción (`voice.ts`) nunca calcula.
-8. **Sin arnés en verde no hay versión.** No subir la tolerancia ni quitar una situación porque falle. Quien cambie motor, menús o límites añade situaciones nuevas sin `tuned` y las examina.
+6. **El EV sale de una solución o no sale.** Prohibido rellenar un hueco con una estimación: si `src/solver/verdict.ts` niega la cifra, se dice por qué y se razona con rangos, mesa y bloqueadores. La redacción (`voice.ts`) nunca calcula.
+7. **Sin arnés en verde no hay versión.** No subir la tolerancia ni quitar una situación porque falle. Quien cambie motor, menús o límites añade situaciones nuevas sin `tuned` y las examina.
 
 ## Decisiones de arquitectura
 
