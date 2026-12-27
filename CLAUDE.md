@@ -51,7 +51,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Obsolescencia:** cada petición lleva un `id` creciente y la UI ignora respuestas antiguas.
 - **Cartas:** enteros 0..51 (`rango * 4 + palo`), definidos en `src/shared/cards.ts`.
 - **Bucles críticos:** arrays tipados preasignados, sin crear objetos por iteración.
-- **BCPoker:** solo se analizan grabaciones de manos terminadas, nunca la cámara ni la pantalla en vivo. Evidencia en `research/bcpoker/`.
+- **BCPoker.** La antigua regla 6 que prohibía la ayuda en vivo queda revocada. El APK lee siete zonas de la pantalla con MediaProjection y muestra el veredicto en una barra flotante nativa. También se pueden analizar grabaciones de manos terminadas. Ver `docs/android.md`, `docs/proposals.md` y `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
 - **Decodificación directa** (`decode.ts`): mediabunny abre el archivo, pero en Android su decodificador copia enteros los sesenta fotogramas de cada segundo. Aquí cada uno se dibuja **dentro del aviso en que sale** o se suelta: guardarlo para después trae de vuelta un fallo de Chrome que cambia su imagen. La biblioteca queda de reserva para archivos raros.
