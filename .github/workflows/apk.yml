@@ -63,6 +63,12 @@ jobs:
             sleep 2
           done
           adb shell getprop sys.boot_completed | grep -q 1
+          adb shell wm size 720x1560
+          adb shell wm density 300
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$scale" 0
+          done
           adb shell input keyevent 82
+          sleep 15
           adb shell settings put system screen_off_timeout 600000
           node scripts/android-smoke.mjs

@@ -51,13 +51,22 @@ async function click(name) {
 
 async function acceptProjection() {
   // El control positivo de SystemUI confirma el diálogo normal de MediaProjection.
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 15; i++) {
     await sleep(1000);
     if (log().includes("Estado=live")) return;
     shell("uiautomator", "dump", "/sdcard/permissions.xml");
     const xml = shell("cat", "/sdcard/permissions.xml");
     const nodes = xml.match(/<node [^>]*>/g) ?? [];
-    const positive = nodes.find(n => /package="com.android.systemui"/.test(n) &&
+    const wait = nodes.find(n => /text="Wait"/.test(n) && /package="android"/.test(n));
+    const settings = nodes.filter(n => n.includes('package="com.android.settings"'));
+    const toggle = settings.find(n => n.includes('checkable="true"'));
+    if (!wait && toggle?.includes('checked="true"')) {
+      shell("input", "keyevent", "BACK");
+      await sleep(1200);
+      shell("input", "keyevent", "BACK");
+      continue;
+    }
+    const positive = wait ?? toggle ?? settings.find(n => n.includes('text="ApexPoker"')) ?? nodes.find(n => /package="com.android.systemui"/.test(n) &&
       /resource-id="android:id\/button1"|text="(Start now|Start|Share screen|Share|Continue)"/i.test(n));
     if (!positive) {
       console.log(nodes.map(n => n.match(/text="([^"]*)"/)?.[1]).filter(Boolean));
@@ -72,7 +81,9 @@ async function acceptProjection() {
 assert.equal(shell("getprop", "ro.boot.qemu") || shell("getprop", "ro.kernel.qemu"), "1");
 adb("install", "-r", "app-debug.apk");
 try {
-  shell("appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow");
+  // El permiso de ventana se aplica por UID en esta versión del emulador.
+  console.log(shell("appops", "set", "--uid", pkg, "SYSTEM_ALERT_WINDOW", "allow"));
+  console.log(shell("appops", "get", "--uid", pkg, "SYSTEM_ALERT_WINDOW"));
   open();
   await sleep(5000);
   await click("En vivo");
@@ -97,5 +108,6 @@ try {
   await waitFor(() => log().includes("Servicio destruido"), "No se detuvo el servicio");
 } finally {
   console.log(log());
+  console.log(shell("appops", "get", pkg, "SYSTEM_ALERT_WINDOW"));
   console.log(shell("logcat", "-d", "-b", "crash", "-t", "50"));
 }
