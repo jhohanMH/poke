@@ -12,7 +12,13 @@ export function crops(file: string, time: number) {
   if (frame.length !== 1080 * 2340 * 4) throw Error(file + " " + time);
   return LIVE_ZONES.map(({roi, w, h}, i) => {
     const data = Buffer.alloc(w*h*4);
-    if (i >= 7) {
+    if (i === 40) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const sx = Math.floor((roi.x + (x+.5)*roi.width/w)*1080);
+        const sy = Math.floor((roi.y + (y+.5)*roi.height/h)*2340);
+        data.writeUInt32LE(frame.readUInt32LE(4*(sy*1080+sx)),4*(y*w+x));
+      }
+    } else if (i >= 7) {
       const left = Math.round(roi.x * 1080);
       const top = Math.round(roi.y * 2340);
       if (Math.round(roi.width*1080) !== w || Math.round(roi.height*2340) !== h) throw Error("Se requiere reescalado");

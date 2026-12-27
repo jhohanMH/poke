@@ -2,18 +2,18 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import type { Card } from "@/shared/cards";
-import { CARD_TILE, type Roi } from "@/vision/atlas";
+import { CARD_TILE, type Pixels, type Roi } from "@/vision/atlas";
 import { CardReader, type CardReading } from "@/vision/card-reader";
 import { HandTracker, doubtful, SURE } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
-import { LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
+import { defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
 import { Stabilizer } from "@/vision/stabilizer";
 
 type NativeZone = Roi & { w: number; h: number };
-type Frame = { id: string; crops: string[] };
+type Frame = { id: string; crops: (string | null)[] };
 declare global {
   interface Window {
-    __apexFrame?: (crops: string[]) => boolean;
+    __apexFrame?: (crops: (string | null)[]) => boolean;
   }
 }
 type ServiceState = "live" | "retry" | "restart" | "stopped";
@@ -27,12 +27,13 @@ const native = registerPlugin<{
   addListener(event: "state", cb: (event: { status: ServiceState }) => void): Promise<PluginListenerHandle>;
 }>("Capture");
 
-const defaults = LIVE_ZONES.map(z => z.roi);
+
 const sized = (zones: Roi[]) => zones.map((z, i) => ({ ...z, w: LIVE_ZONES[i].w, h: LIVE_ZONES[i].h }));
 const key = BCPOKER_MOBILE.id + ":capture";
 const tile = { ...CARD_TILE, x: 0, y: 0 };
 
 export class LiveReader {
+  private previous: Pixels[] = [];
   private seats = new TableReader();
   private reader = new CardReader(BCPOKER_MOBILE.cards);
   private stable = new Stabilizer(7);
@@ -40,16 +41,23 @@ export class LiveReader {
   private board = false;
   private hero = false;
 
-  decode({ crops, id }: Frame) {
+  decode({ crops, id }: Frame, design: Design = "auto", setup = false) {
     if (crops.length !== LIVE_ZONES.length) throw Error("Faltan recortes");
     const tiles = crops.map((encoded, i) => {
       const { w, h } = LIVE_ZONES[i];
-      const bytes = atob(encoded);
+      if (encoded === null) {
+        if (!this.previous[i]) throw Error("Falta recorte inicial");
+        return this.previous[i];
+      }
+      const fromBase64 = (Uint8Array as unknown as { fromBase64?: (value: string) => Uint8Array }).fromBase64;
+      const bytes = fromBase64 ? fromBase64(encoded) : atob(encoded);
       if (bytes.length !== w * h * 4) throw Error("Tamaño incorrecto");
+      if (typeof bytes !== "string") return { width:w, height:h, data:bytes };
       const data = new Uint8Array(bytes.length);
       for (let i = 0; i < data.length; i++) data[i] = bytes.charCodeAt(i);
       return { width: w, height: h, data };
     });
+    this.previous = tiles;
     const readings = tiles.slice(0, 7).map(px => this.reader.read(px, tile));
     const slots = this.push(readings, Number(id));
     if (!slots) {
@@ -57,7 +65,7 @@ export class LiveReader {
       return { slots, table: null };
     }
     const postflop = slots.slice(2, 5).every((s, i) => readings[i+2].present && (s.card !== null || s.uncertain));
-    return { slots, table: this.seats.read(tiles, postflop) };
+    return { slots, table: this.seats.read(tiles, postflop, design, setup) };
   }
 
   push(readings: CardReading[], ms: number) {
@@ -96,19 +104,38 @@ export async function resumeCapture() {
   return native.shouldResume().then(result => result.resume, () => false);
 }
 
-function savedZones() {
+const designKey = key + ":design";
+function savedDesign(): Design {
+  const id = localStorage.getItem(designKey);
+  return id && Object.hasOwn(DESIGNS, id) ? id as Design : "auto";
+}
+
+function savedZones(design: Design) {
+  const defaults = defaultZones(design);
   try {
-    const saved: Roi[] = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (Array.isArray(saved) && (saved.length === 7 || saved.length === defaults.length) && saved.every(z =>
+    const raw = localStorage.getItem(key + ":" + design) ?? (design === "auto" ? localStorage.getItem(key) : null);
+    const saved: Roi[] = JSON.parse(raw ?? "null");
+    if (Array.isArray(saved) && [7,38,defaults.length].includes(saved.length) && saved.every(z =>
       [z.x, z.y, z.width, z.height].every(Number.isFinite) &&
-      z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.32 && z.height >= 0.01 &&
+      z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.6 && z.height >= 0.01 &&
       z.height <= 0.2 && z.x + z.width <= 1 && z.y + z.height <= 1)) return [...saved, ...defaults.slice(saved.length)];
   } catch { /* Se puede iniciar con el perfil original. */ }
   return defaults;
 }
 
-export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void) {
-  const [zones, setZones] = useState(savedZones);
+export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean) {
+  const [design, setDesign] = useState<Design>(() => typeof window === "undefined" ? "auto" : savedDesign());
+  const [zones, setZones] = useState(() => savedZones(design));
+  const decode = useEffectEvent((reader: LiveReader, frame: Frame) => {
+    const result = reader.decode(frame, design, setup);
+    const details = result.table?.failures?.map(({index, reason, raw}) => {
+      const z = zones[index];
+      const box = [z.x*1080,z.y*2340,z.width*1080,z.height*2340].map(Math.round).join(",");
+      return reason + " xywh1080=" + box + " bruto=" + raw;
+    });
+    if (details?.length) void native.rejected({ detail: details.join("|") });
+    return result;
+  });
   const [status, setStatus] = useState<"web" | "starting" | "live" | "retry" | "stopped">(
     () => Capacitor.getPlatform() === "android" ? "starting" : "web"
   );
@@ -123,7 +150,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     setError("");
     try {
       // La respuesta confirma la solicitud. Solo el servicio confirma que está en marcha.
-      await native.start({ zones: sized(savedZones()) });
+      await native.start({ zones: sized(savedZones(savedDesign())) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Revisa los permisos de captura y superposición");
       setStatus("retry");
@@ -140,8 +167,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
       if (!alive || !enabled) return false;
       try {
         const at = performance.now();
-        const { slots, table } = reader.decode({ crops, id: String(at) });
-        if (table?.rejected.length) void native.rejected({ detail: table.rejected.join(" ") });
+        const { slots, table } = decode(reader, { crops, id: String(at) });
         // El WebView oculto puede dejar de pintar. Confirmar el lote sin esperar al repintado.
         flushSync(() => onRead(slots, table));
         return true;
@@ -182,8 +208,11 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
   }, [start]);
 
   useEffect(() => {
-    if (status === "live") void native.update({ text, zones: sized(zones) });
-  }, [text, zones, status]);
+    if (status === "live") void native.update({ text });
+  }, [text, status]);
+  useEffect(() => {
+    if (status === "live") void native.update({ zones: sized(zones) });
+  }, [zones, status]);
 
   if (status === "web") return { controls: null, gate: null };
   const gate = status !== "live" && (
@@ -203,19 +232,32 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     </>}
     {edit && <div className="fixed inset-0 z-30 overflow-auto bg-felt p-5 text-base">
       <h2>Zonas relativas · X, Y, ancho y alto</h2>
-      {zones.map((zone, i) => <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
+      <label>Diseño de mesa
+        <select className="ml-2 rounded-lg bg-panel p-3" value={design} onChange={e => {
+          const next = e.target.value as Design;
+          localStorage.setItem(key + ":" + design, JSON.stringify(zones));
+          localStorage.setItem(designKey, next);
+          setDesign(next);
+          setZones(savedZones(next));
+        }}>
+          {Object.entries(DESIGNS).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <p className="my-3 text-sm text-muted">El diseño automático detecta los asientos laterales. En mesas de cuatro se usan B, E y H.</p>
+      {zones.map((zone, i) => (design === "four" && i >= 10 && i < 38 && ![14,19,24,33].includes(i)) ||
+        ((design === "ring" || design === "compact") && i >= 41) ? null : <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
         <legend>{LIVE_ZONES[i].label}</legend>
         {(["x", "y", "width", "height"] as const).map(k => {
           const min = k === "x" || k === "y" ? 0 : 0.01;
-          const max = { x: 1-zone.width, y: 1-zone.height, width: Math.min(0.32, 1-zone.x), height: Math.min(0.2, 1-zone.y) }[k];
+          const max = { x: 1-zone.width, y: 1-zone.height, width: Math.min(0.6, 1-zone.x), height: Math.min(0.2, 1-zone.y) }[k];
           return <label key={k}>{k} {zone[k].toFixed(3)}
             <input className="block w-full" type="range" min={min} max={max} step="0.001" value={zone[k]}
               onChange={e => setZones(zones.map((z, j) => j === i ? { ...z, [k]: e.target.valueAsNumber } : z))} />
           </label>;
         })}
       </fieldset>)}
-      <button onClick={() => setZones(defaults)}>Restablecer</button>
-      <button className="p-4" onClick={() => { localStorage.setItem(key, JSON.stringify(zones)); setEdit(false); }}>Guardar</button>
+      <button onClick={() => setZones(defaultZones(design))}>Restablecer</button>
+      <button className="sticky bottom-1 rounded-lg bg-accent p-4 text-felt" onClick={() => { localStorage.setItem(key + ":" + design, JSON.stringify(zones)); setEdit(false); }}>Guardar</button>
     </div>}
   </>;
   return { controls, gate };

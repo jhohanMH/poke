@@ -6,18 +6,25 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
 
 1. Abre En vivo, autoriza Mostrar sobre otras aplicaciones y vuelve a ApexPoker.
    Acepta compartir la pantalla completa en vertical. El perfil de referencia es 1080 × 2340.
-2. La barra muestra «leyendo…» al arrancar y se oculta sobre los controles
-   de ApexPoker. Elige formato y stack. En «Posición manual · Ciega grande»
-   indica cuánto vale una ciega grande en las unidades de la mesa. Por ejemplo,
-   en $0,02/$0,05 escribe 0,05. Si todo está en BB, escribe 1. Actualízala al
-   cambiar el nivel. Antes del flop se utilizan las tablas del formato elegido.
-3. Cambia a la mesa. En segundo plano llegan al WebView 38 recortes ajustables
-   desde «Ajustar zonas». Se conservan las siete calibraciones de cartas previas.
+2. Cambia a la mesa. La barra superior, protegida con FLAG_SECURE, se oculta
+   sobre los controles de ApexPoker. El lector busca dos lecturas coincidentes
+   de ciegas y stack y carga la tabla de BB más cercana. En torneo distingue
+   la ciega pequeña, la grande y el ante. El ante se muestra como dato del nivel.
+   Si pide «Toca ciegas» o «Toca stack», vuelve a En vivo, indica la ciega
+   grande y toca la profundidad en BB del formato correcto. Una ciega
+   manual prevalece hasta que la borres. Usa «Cambiar» para corregir la tabla.
+3. «Ajustar zonas» guarda los 47 recortes por diseño. Automático distingue
+   el anillo habitual de los tres rivales de una mesa de cuatro. Elige «Torneo
+   compacto» solo si el globo está al 29 % de la altura en vez del 36 %.
+   El primer lote incluye todos los recortes. Después se reutilizan los que
+   no cambian, con un máximo de 8 lotes por segundo y uno en curso.
+   La franja de acciones distingue los botones activos de la preselección gris.
    Se busca el botón de reparto y se cuentan los asientos ocupados en sentido
    horario desde tu izquierda. Los huecos C/D y F/G corresponden a diseños
    alternativos. Si hay varios rivales o falta posición, selecciona un rival
    y corrige los puestos. El análisis es contra un solo rival.
 4. Con el flop visible se leen bote total, pago, stack propio y stacks rivales.
+   El globo puede excluir apuestas pendientes y no sustituye a «Total».
    «falta bote» pide tocar para corregir el bote o el pago. La flecha de pasar
    equivale a cero. Si el botón está vacío o es ilegible, se pide confirmación.
    Los importes se escriben sin separador de miles. Las correcciones duran hasta
@@ -31,7 +38,9 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
 6. Si falla un recorte o se retrasa el WebView, la barra indica «Reintentando…».
    Si Android termina la proyección, vuelve a ApexPoker y concede un nuevo
    permiso. «Copiar registro» copia las últimas 500 líneas locales de diagnóstico,
-   sin imágenes ni cartas. Cada lote indica los campos rechazados y el motivo. «Detener» y «Salir» cancelan los reintentos.
+   sin imágenes ni cartas. Cada importe rechazado incluye el motivo, la caja
+   x,y,ancho,alto en coordenadas de referencia y el texto OCR (∅ si no hay glifos).
+   «Detener» y «Salir» cancelan los reintentos.
 
 Para compilar con Node 22, JDK 21 y SDK Android 35, ejecuta
 `npm ci`, `npm run android:sync` y después `cd android && ./gradlew assembleDebug`.

@@ -1,10 +1,11 @@
+import { parseBlinds } from "@/vision/blinds";
 import { expect, test, vi } from "vitest";
 import { LiveReader } from "@/components/live/Capture";
 import { liveMoney, resolveTable, type Corrections } from "@/components/live/money";
 import { DEMO_STEPS, demoScene } from "@/demo/scenario";
 import { streetState } from "@/strategy/line";
 import { AmountReader } from "@/vision/amount-reader";
-import { accepted, LIVE_ZONES, readRing, RIVALS, TableReader, type LiveTable } from "@/vision/live-table";
+import { accepted, defaultZones, myTurn, LIVE_ZONES, readRing, RIVALS, TableReader, type LiveTable } from "@/vision/live-table";
 import { compose, drawFrame } from "./synthetic";
 
 const sample = (i: number) => {
@@ -13,12 +14,12 @@ const sample = (i: number) => {
     compose(frame, { width, height }, [[roi, { x:0, y:0, width, height }]]));
 };
 
-test("38 recortes válidos para Android, preflop sin OCR y diagnóstico del botón ausente", () => {
-  expect(LIVE_ZONES).toHaveLength(38);
+test("47 recortes válidos para Android, preflop sin OCR y diagnóstico del botón ausente", () => {
+  expect(LIVE_ZONES).toHaveLength(47);
   for (const { roi, w, h } of LIVE_ZONES) {
     expect(roi.x >= 0 && roi.y >= 0 && roi.x + roi.width <= 1 && roi.y + roi.height <= 1).toBe(true);
-    expect(roi.width >= .01 && roi.width <= .32 && roi.height >= .01 && roi.height <= .2).toBe(true);
-    expect(w <= 320 && h <= 176).toBe(true);
+    expect(roi.width >= .01 && roi.width <= .6 && roi.height >= .01 && roi.height <= .2).toBe(true);
+    expect(w <= 540 && h <= 176).toBe(true);
   }
   const table = new TableReader();
   const spy = vi.spyOn(AmountReader.prototype, "readScored");
@@ -104,4 +105,55 @@ test("resta aportes cerrados y reconoce subida sobre mi apuesta, sin descontar d
   expect(money.stack).toBe(30);
   expect(streetState(money.current, 29)).toMatchObject({ player:1, invested:[7,2], toCall:5, raised:true });
   expect(liveMoney(resolveTable(read, {amounts:{blind:100,pot:400}}), 0, [])).toMatch(/Revisa/);
+});
+
+test("niveles de torneo y cash, incluidos ante, símbolo monetario y separadores", () => {
+  expect(parseBlinds("Ciega actual: 100/200(25)")).toEqual({ small:100, big:200, ante:25, format:"torneo" });
+  expect(parseBlinds("Ciega: $0,02/0.05")).toEqual({ small:.02, big:.05, ante:0, format:"cash" });
+  for (const text of ["Ciega: 0/0", "Ciega actual: 100/20(5)", "Total: 0.07", "Ciega: 100/200("]) {
+    expect(parseBlinds(text)).toBeNull();
+  }
+});
+
+test("cuatro asientos conserva las posiciones y omite las filas vacías", () => {
+  const px = sample(8);
+  for (const [i, alt] of [[11,41],[17,44],[21,42],[27,45],[30,43],[36,46]]) {
+    px[alt] = px[i];
+    px[i] = {...px[i], data:new Uint8Array(px[i].data.length)};
+  }
+  const reader = new TableReader();
+  reader.read(px,true);
+  const state = reader.read(px,true);
+  expect(state.four).toBe(true);
+  expect(state.ring).toMatchObject({ me:5, positions:{ B:6, E:7, H:4 } });
+  expect(state.rejected.some(r => /^[ACDFGI]=/.test(r))).toBe(false);
+  expect(state.failures).toContainEqual({ index:8, reason:"call=ilegible", raw:expect.any(String) });
+});
+
+test("el avatar rojo entre controles grises no activa el turno", () => {
+  const px = { width:248, height:60, data:new Uint8Array(248*60*4).fill(140) };
+  for (let i=0; i<px.data.length; i+=4) {
+    const x = i/4 % px.width;
+    if (x > 95 && x < 155) px.data.set([211,22,20],i);
+  }
+  expect(myTurn(px)).toBe(false);
+  for (let i=0; i<px.data.length; i+=4) if (i/4 % px.width > 200) px.data.set([40,174,111],i);
+  expect(myTurn(px)).toBe(true);
+});
+
+test("el diseño compacto separa los dos importes del subtítulo", () => {
+  const z = defaultZones("compact");
+  for (const i of [7,38]) expect((z[i].y+z[i].height)*2340).toBeLessThan(780);
+  expect((z[8].x + z[8].width/2)*1080).toBeCloseTo(920);
+  expect((z[9].y + z[9].height/2)*2340).toBeCloseTo(1630);
+  expect(defaultZones("auto")[7]).not.toEqual(z[7]);
+});
+
+test("la entrega incremental exige un lote inicial y estabiliza recortes idénticos", () => {
+  const live = new LiveReader();
+  const crops = Array(47).fill(null);
+  expect(() => live.decode({ crops, id:"0" })).toThrow("Falta recorte inicial");
+  live.decode({crops:sample(8).map(px => Buffer.from(px.data).toString("base64")),id:"0"});
+  live.decode({crops,id:"125"});
+  expect(live.decode({crops,id:"250"}).table?.rejected).toContain("call=ilegible");
 });

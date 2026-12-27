@@ -16,7 +16,11 @@ internal object CaptureLog {
     private var loaded = false
 
     fun record(context: Context, message: String) {
-        val line = "${LocalDateTime.now().format(format)} ${message.replace(Regex("[\r\n]+"), " ").take(320)}"
+        recordBatch(context, listOf(message))
+    }
+
+    fun recordBatch(context: Context, messages: List<String>) {
+        val time = LocalDateTime.now().format(format)
         val path = File(context.noBackupFilesDir, "capture.log")
         io.execute {
             val file = AtomicFile(path)
@@ -24,8 +28,10 @@ internal object CaptureLog {
                 runCatching { file.openRead().bufferedReader().use { lines.addAll(it.readLines().takeLast(500)) } }
                 loaded = true
             }
-            if (lines.size >= 500) lines.removeFirst()
-            lines.addLast(line)
+            for (message in messages) {
+                if (lines.size >= 500) lines.removeFirst()
+                lines.addLast("$time " + message.replace(Regex("[\r\n]+"), " ").take(320))
+            }
             try {
                 val out = file.startWrite()
                 try {

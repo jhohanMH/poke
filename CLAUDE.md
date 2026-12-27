@@ -21,7 +21,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Reglas estrictas
 
 1. **Cero llamadas externas en ejecución.** Ni APIs de IA, ni analítica, ni fuentes o scripts remotos. `output: "export"` elimina el servidor y la CSP de `vercel.json` (`connect-src 'self'`) bloquea el resto. No relajar ninguna de las dos.
-2. **Visión por zonas.** En Android, 38 zonas calibrables a un máximo de 8 FPS. Las siete cartas se complementan con doce importes, diez botones de reparto y nueve dorsos. El lector de importes se activa desde el flop. Por debajo del 90 % en bote o pago se retira el veredicto hasta tener una lectura válida o una corrección.
+2. **Visión por zonas.** En Android, 47 zonas calibrables por diseño a un máximo de 8 FPS. Las siete cartas se complementan con doce importes, diez botones de reparto y nueve dorsos. Además hay globo, ciegas, acciones y dos asientos laterales alternativos de cuatro plazas. La configuración automática usa ciegas y stack. Bote y pago se leen desde el flop. Por debajo del 90 % en bote o pago se retira el veredicto hasta tener una lectura válida o una corrección.
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
 4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.

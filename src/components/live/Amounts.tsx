@@ -5,8 +5,8 @@ import { resolveTable, type Corrections } from "./money";
 const fields = { blind: "Ciega grande", pot: "Bote total", call: "A pagar", stack: "Mi stack", opponent: "Stack rival", put: "Mi apuesta previa en esta calle" };
 type Input = keyof typeof fields | Rival;
 
-export function Amounts({ fixed, read, onChange, onSave, onClose, children }: {
-  fixed: Corrections; read: LiveTable | null; onChange: (values: Corrections) => void; onSave: (values: Corrections) => void; onClose: () => void; children: React.ReactNode;
+export function Amounts({ fixed, read, blind, onChange, onSave, onClose, children }: {
+  fixed: Corrections; blind?: number; read: LiveTable | null; onChange: (values: Corrections) => void; onSave: (values: Corrections) => void; onClose: () => void; children: React.ReactNode;
 }) {
   const { rival } = fixed;
   const [values, setValues] = useState<Partial<Record<Input, string>>>(() =>
@@ -44,7 +44,7 @@ export function Amounts({ fixed, read, onChange, onSave, onClose, children }: {
       <p className="text-sm text-muted">Usa las mismas unidades que la mesa. Escribe 0 si puedes pasar. Una corrección manda hasta la próxima mano. Deja el campo vacío para usar la lectura.</p>
       {(Object.keys(fields) as (keyof typeof fields)[]).map(k => {
         const field = k === "opponent" && auto.rival && !values.opponent ? auto.rival : k;
-        const seen = k === "opponent" ? auto.opponent : auto.amounts[k];
+        const seen = k === "blind" ? blind : k === "opponent" ? auto.opponent : auto.amounts[k];
         return <label key={k} className="flex items-center justify-between gap-3">
           {fields[k]}
           <input className="h-12 w-32 rounded-lg bg-panel px-3 text-right text-xl tabular-nums" inputMode="decimal"

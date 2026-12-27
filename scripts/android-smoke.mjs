@@ -90,7 +90,7 @@ try {
   await acceptProjection();
   await waitFor(() => log().includes("Estado=live"), "No arrancó el servicio");
   shell("am", "start", "-W", "-a", "android.settings.SETTINGS");
-  await waitFor(() => log().includes("Primer fotograma procesado: 38 recortes"), "No llegó el primer lote");
+  await waitFor(() => log().includes("Primer fotograma procesado: 47 recortes"), "No llegó el primer lote");
   const frames = () => Number([...log().matchAll(/JS=(\d+)/g)].at(-1)?.[1] ?? 0);
   const first = frames();
   for (let i = 0; i < 8; i++) {
@@ -99,7 +99,10 @@ try {
     await sleep(1100);
   }
   assert.ok(frames() > first + 2, "El WebView dejó de procesar recortes");
-  assert.match(shell("dumpsys", "window", "windows"), /ApexPoker En vivo/);
+  assert.match(log(), /Barra FLAG_SECURE=true/);
+  const window = shell("dumpsys", "window", "windows").split(/Window #\d+ /).find(w => w.includes("ApexPoker En vivo") && w.includes("APPLICATION_OVERLAY"));
+  assert.ok(window, "No se encontró la ventana de la barra");
+  assert.match(window, /\bSECURE\b/);
   assert.doesNotMatch(log(), /Servicio destruido|Recuperación:/);
   open();
   await click("Copiar registro");

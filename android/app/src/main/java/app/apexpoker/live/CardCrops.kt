@@ -16,13 +16,13 @@ internal class CardCrops(json: String, width: Int, height: Int) {
     private val tiles: List<Bitmap>
     init {
         val array = JSONArray(json)
-        // 7 cartas, 12 importes, 10 botones y 9 dorsos.
-        require(array.length() == 38)
+        // 38 zonas originales, globo, ciegas, acciones y dos asientos alternativos.
+        require(array.length() == 47)
         tiles = List(array.length()) { i ->
             val z = array.getJSONObject(i)
             val w = z.getInt("w")
             val h = z.getInt("h")
-            require(w in 1..320 && h in 1..176)
+            require(w in 1..540 && h in 1..176)
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         }
         regions = List(array.length()) { i ->
@@ -31,7 +31,7 @@ internal class CardCrops(json: String, width: Int, height: Int) {
             val y = z.getDouble("y")
             val dx = z.getDouble("width")
             val dy = z.getDouble("height")
-            require(dx in 0.01..0.32 && dy in 0.01..0.2 && x >= 0 && y >= 0 && x+dx <= 1 && y+dy <= 1)
+            require(dx in 0.01..0.6 && dy in 0.01..0.2 && x >= 0 && y >= 0 && x+dx <= 1 && y+dy <= 1)
             Rect((x*width).roundToInt(), (y*height).roundToInt(),
                 ((x+dx)*width).roundToInt(), ((y+dy)*height).roundToInt())
         }
@@ -44,7 +44,10 @@ internal class CardCrops(json: String, width: Int, height: Int) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val rgba = ByteBuffer.allocate(tiles.maxOf { it.byteCount })
 
-    fun encode(image: Image): String {
+    private val previous = raw.map { ByteArray(it.byteCount) }
+
+    // Solo se reutiliza un recorte idéntico al último confirmado por el WebView.
+    fun encode(image: Image, full: Boolean): String {
         val plane = image.planes[0]
         require(plane.pixelStride == 4)
         val src = plane.buffer.duplicate()
@@ -57,6 +60,14 @@ internal class CardCrops(json: String, width: Int, height: Int) {
                 src.limit(offset + zone.width() * 4)
                 src.position(offset)
                 pixels.put(src)
+            }
+            val count = pixels.position()
+            if (!full && ByteBuffer.wrap(previous[i]) == ByteBuffer.wrap(pixels.array(), 0, count)) {
+                return@joinToString "null"
+            }
+            System.arraycopy(pixels.array(), 0, previous[i], 0, count)
+            if (zone.width() == tiles[i].width && zone.height() == tiles[i].height) {
+                return@joinToString "\"${Base64.encodeToString(previous[i], Base64.NO_WRAP)}\""
             }
             pixels.flip()
             raw[i].copyPixelsFromBuffer(pixels)

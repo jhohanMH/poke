@@ -49,6 +49,7 @@ export function parseAmount(text: string): number | null {
 }
 
 export interface AmountReading {
+  raw?: string;
   value: number | null;
   /** Parecido del carácter menos seguro, no una probabilidad calibrada. */
   confidence: number;
@@ -91,10 +92,11 @@ export class AmountReader {
   readScored(px: Pixels, tile: Tile, colour: TextColour): AmountReading {
     if (colour === "button") {
       const confidence = checkArrow(px, tile);
-      if (confidence > 0) return { value: 0, confidence };
+      if (confidence > 0) return { value: 0, confidence, raw: ">" };
     }
     let text = "";
     let confidence = 1;
+    let invalid = false;
     for (const { glyph, mark } of splitAmount(px, tile, colour)) {
       if (mark) {
         text += mark;
@@ -102,11 +104,11 @@ export class AmountReader {
       }
       const m = this.digits.match(glyph);
       // Un parecido algo menor vale si ningún otro carácter se le acerca.
-      if (!(m.score >= 0.8 && m.margin >= 0.03) && !(m.score >= 0.72 && m.margin >= 0.2)) return UNKNOWN;
+      if (!(m.score >= 0.8 && m.margin >= 0.03) && !(m.score >= 0.72 && m.margin >= 0.2)) invalid = true;
       confidence = Math.min(confidence, m.score);
-      text += m.label;
+      text += m.label || "?";
     }
     const value = parseAmount(text);
-    return value === null || !Number.isFinite(value) ? UNKNOWN : { value, confidence };
+    return invalid || value === null || !Number.isFinite(value) ? { ...UNKNOWN, raw: text } : { value, confidence, raw: text };
   }
 }

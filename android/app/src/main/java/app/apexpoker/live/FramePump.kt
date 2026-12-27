@@ -36,6 +36,16 @@ internal class FramePump(
     private var delivered = 0L
     private var closed = false
     private var failure = ""
+    private var fullFrame = true
+    private var lastDelivered = 0L
+
+    // Si el lote tarda más de 125 ms, reanudar al confirmarlo en lugar de perder otro periodo.
+    private fun finish() {
+        busy = false
+        if (closed) return
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, (125L - (SystemClock.elapsedRealtime() - sentAt)).coerceAtLeast(0L))
+    }
 
     private fun log(message: String) = CaptureLog.record(service, message)
 
@@ -67,15 +77,17 @@ internal class FramePump(
             throw e
         }
         source = reader
+        fullFrame = true
         crops = next
         if (old != null) worker.post { old.close() }
         lastImage = SystemClock.elapsedRealtime()
-        log("ImageReader ${w}x$h RGBA_8888 densidad=$density zonas=38")
+        log("ImageReader ${w}x$h RGBA_8888 densidad=$density zonas=47")
     }
 
     fun configure(json: String) {
         if (json == zones) return
         val reader = source ?: return
+        fullFrame = true
         crops = CardCrops(json, reader.width, reader.height)
         zones = json
         log("Zonas actualizadas")
@@ -88,15 +100,17 @@ internal class FramePump(
         service.frameStatus(reason.isNotEmpty())
     }
 
-    private val tick = object : Runnable {
+    private val tick: Runnable = object : Runnable {
         override fun run() {
             if (closed) return
             main.postDelayed(this, 125L)
             val now = SystemClock.elapsedRealtime()
             val plugin = CapturePlugin.current.get()
             if (now - lastReport >= 5000) {
+                val fps = (delivered - lastDelivered) * 1000.0 / (now - lastReport)
                 lastReport = now
-                log("Fotogramas=$received JS=$delivered enVuelo=$busy segundoPlano=${plugin?.background}")
+                lastDelivered = delivered
+                log("Fotogramas=$received JS=$delivered enVuelo=$busy segundoPlano=${plugin?.background} fps=${"%.2f".format(fps)}")
                 if (!service.checkOverlay()) return
             }
             // No leer la propia interfaz al volver a corregir cartas.
@@ -106,11 +120,13 @@ internal class FramePump(
             }
             if (!plugin.background) {
                 lastImage = now
+                fullFrame = true
                 return
             }
             if (busy) {
                 if (evaluating != null && evaluating !== plugin.getBridge().webView) {
                     evaluating = null
+                    fullFrame = true
                     busy = false
                 } else if (now - sentAt > 1800 && now - lastWake > 1800) {
                     lastWake = now
@@ -131,24 +147,26 @@ internal class FramePump(
                 return
             }
             val regions = crops
+            val full = fullFrame
+            fullFrame = true
             busy = true
             sentAt = now
             worker.post {
                 try {
-                    val data = input.acquireLatestImage()?.use { regions.encode(it) }
+                    val data = input.acquireLatestImage()?.use { regions.encode(it, full) }
                     main.post {
                         if (closed || regions !== crops || data == null ||
                             !plugin.background || !plugin.attached) {
-                            busy = false
+                            finish()
                         } else {
                             lastImage = SystemClock.elapsedRealtime()
                             received++
-                            send(plugin, data)
+                            send(plugin, data, regions)
                         }
                     }
                 } catch (e: Exception) {
                     main.post {
-                        busy = false
+                        finish()
                         if (!closed && input === source) status("Error de recorte: $e")
                     }
                 }
@@ -156,10 +174,10 @@ internal class FramePump(
         }
     }
 
-    private fun send(plugin: CapturePlugin, data: String) {
+    private fun send(plugin: CapturePlugin, data: String, regions: CardCrops) {
         val webView = plugin.getBridge().webView
         if (webView.url?.startsWith("https://localhost/") != true) {
-            busy = false
+            finish()
             status("Esperando página local")
             return
         }
@@ -168,10 +186,11 @@ internal class FramePump(
             webView.evaluateJavascript("window.__apexFrame($data)") { result ->
                 if (closed || evaluating !== webView) return@evaluateJavascript
                 evaluating = null
-                busy = false
+                finish()
                 if (result == "true") {
+                    fullFrame = regions !== crops || !plugin.background
                     delivered++
-                    if (delivered == 1L) log("Primer fotograma procesado: 38 recortes")
+                    if (delivered == 1L) log("Primer fotograma procesado: 47 recortes")
                     status("")
                     service.frameReady()
                 } else {
@@ -180,7 +199,7 @@ internal class FramePump(
             }
         } catch (e: Exception) {
             evaluating = null
-            busy = false
+            finish()
             status("Error de WebView: ${e.javaClass.simpleName}")
         }
     }

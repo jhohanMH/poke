@@ -172,7 +172,7 @@ class CapturePlugin : Plugin() {
     }
 
     @PluginMethod fun rejected(call: PluginCall) {
-        log("Importes rechazados " + call.getString("detail").orEmpty())
+        CaptureLog.recordBatch(context, call.getString("detail").orEmpty().split('|').map { "Importe rechazado $it" })
         call.resolve()
     }
 
