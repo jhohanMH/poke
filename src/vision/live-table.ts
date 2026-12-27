@@ -137,7 +137,7 @@ export class TableReader {
     const failures: NonNullable<LiveTable["failures"]> = [];
     const read = (field: Field, index: number, colour: TextColour, bubble = false) => {
       const tile = px[index];
-      const result = this.reader.readScored(tile, { x:0, y:0, width:tile.width, height:tile.height }, colour);
+      const result = this.reader.readLive(tile, { x:0, y:0, width:tile.width, height:tile.height }, colour, SURE);
       const value = accepted(field, result);
       if (value === undefined) {
         const reason = result.value === null ? "ilegible" : result.confidence < SURE ? "conf." + result.confidence.toFixed(4) : "inválido";

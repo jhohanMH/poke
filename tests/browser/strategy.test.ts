@@ -92,14 +92,14 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   });
   // Soy el botón mientras no diga otra cosa.
   await tap("As", "Kh");
-  expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si nadie ha entradoSube a 2,3/);
+  expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si nadie ha entradoSubir a 2,3 BB/);
   await live.getByRole("group", { name: "Él" }).getByRole("button", { name: "CO" }).click();
   expect(await live.getByTestId("live-preflop").textContent()).toMatch(/^Si sube CO/);
   await live.getByLabel("Antes del flop").selectOption({ label: "Sube, resubo y paga" });
   expect(await fits()).toEqual([0, 0]);
   await tap("Kd", "8c", "3s");
-  const missing = live.getByRole("button", { name: /falta bote/ });
-  await missing.click();
+  await live.getByRole("button", { name: /Indica bote y pago/ }).click();
+  const missing = live.getByRole("button", { name: /Indica «A pagar»/ });
   expect(await live.getByTestId("live-verdict").count()).toBe(0);
   expect(await live.getByText("Pensando…").count()).toBe(0);
   const form = live.getByRole("dialog", { name: "Datos de la mesa" });
@@ -110,11 +110,12 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   await form.getByRole("button", { name: "Aplicar" }).click();
   // Falta a pagar. Un campo vacío nunca se convierte en pasar.
   await missing.click();
+  expect(await form.getByLabel("A pagar").evaluate(e => document.activeElement === e)).toBe(true);
   await form.getByLabel("A pagar").fill("0");
   await form.getByRole("button", { name: "Aplicar" }).click();
   // Primero la jugada, sin cifra; después la cifra, en el mismo sitio.
   await live.getByTestId("live-verdict").waitFor({ timeout: 30_000 });
-  expect(await live.getByTestId("live-verdict").textContent()).toMatch(/^(Pasa|Apuesta|Sube|Paga|All-in|Tira)/);
+  expect(await live.getByTestId("live-verdict").textContent()).toMatch(/^(Pasar|Apostar|Subir|Igualar|All-in|Retirarse)/);
   expect(await live.getByTestId("pace").textContent()).toMatch(/(Jugada en|tardó) \d/);
   expect(await fits()).toEqual([0, 0]);
   await expect.poll(() => live.getByTestId("pace").textContent(), { timeout: 300_000, interval: 500 }).toContain("Cifras en");

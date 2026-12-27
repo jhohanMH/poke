@@ -10,8 +10,10 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
    sobre los controles de ApexPoker. El lector busca dos lecturas coincidentes
    de ciegas y stack y carga la tabla de BB más cercana. En torneo distingue
    la ciega pequeña, la grande y el ante. El ante se muestra como dato del nivel.
-   Si pide «Toca ciegas» o «Toca stack», vuelve a En vivo, indica la ciega
-   grande y toca la profundidad en BB del formato correcto. Una ciega
+   La barra no recibe toques. El recuadro negro en una captura de pantalla
+   indica que Android ocultó la barra. Los mensajes que empiezan por «ApexPoker →»
+   piden volver a En vivo. Si falta la ciega grande, escríbela y elige el
+   número de ciegas grandes (BB) que tienes en Torneo o Cash. Una ciega
    manual prevalece hasta que la borres. Usa «Cambiar» para corregir la tabla.
 3. «Ajustar zonas» guarda los 47 recortes por diseño. Automático distingue
    el anillo habitual de los tres rivales de una mesa de cuatro. Elige «Torneo
@@ -25,20 +27,25 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
    y corrige los puestos. El análisis es contra un solo rival.
 4. Con el flop visible se leen bote total, pago, stack propio y stacks rivales.
    El globo puede excluir apuestas pendientes y no sustituye a «Total».
-   «falta bote» pide tocar para corregir el bote o el pago. La flecha de pasar
+   «Indica el bote» y «Indica A pagar» señalan campos distintos. Vuelve a
+   ApexPoker, pulsa «Corregir», rellena el dato y pulsa «Aplicar». La flecha de pasar
    equivale a cero. Si el botón está vacío o es ilegible, se pide confirmación.
    Los importes se escriben sin separador de miles. Las correcciones duran hasta
    la próxima mano, salvo la ciega de la mesa. Vaciar un campo devuelve el
-   control al lector. El veredicto expresa los tamaños en BB.
+   control al lector. La barra muestra el importe de «Igualar» en unidades de
+   la mesa y añade BB cuando expresa tamaños en ciegas grandes. «Retirarse»
+   significa abandonar esa mano. «Pasar» permite seguir sin poner más fichas.
+   Antes del flop, comprueba que la condición de la sugerencia se cumple.
 5. La primera decisión supone que aún no aportaste fichas en esa calle. Ante
    una subida sobre tu apuesta, indica tu aporte en «Mi apuesta previa en esta calle».
-   «Línea» pide confirmar el cierre de la calle anterior. «Toca» con un número
-   pide corregir una carta en la baraja. El lector no reconstruye por sí solo
+   «¿Cómo acabó el flop?» pide indicar las apuestas de esa ronda en ApexPoker.
+   «Corrige carta» señala una carta en la baraja. El lector no reconstruye por sí solo
    una secuencia de varias resubidas.
 6. Si falla un recorte o se retrasa el WebView, la barra indica «Reintentando…».
    Si Android termina la proyección, vuelve a ApexPoker y concede un nuevo
    permiso. «Copiar registro» copia las últimas 500 líneas locales de diagnóstico,
-   sin imágenes ni cartas. Cada importe rechazado incluye el motivo, la caja
+   sin imágenes ni cartas. Incluye los cambios del mensaje de la barra.
+   Cada importe rechazado incluye el motivo, la caja
    x,y,ancho,alto en coordenadas de referencia y el texto OCR (∅ si no hay glifos).
    «Detener» y «Salir» cancelan los reintentos.
 

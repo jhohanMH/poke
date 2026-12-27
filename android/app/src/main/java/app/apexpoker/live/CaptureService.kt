@@ -142,7 +142,10 @@ class CaptureService : Service() {
 
     fun update(text: String?, json: String?) {
         if (!running) return
-        if (text != null) message = text
+        if (text != null && text != message) {
+            message = text
+            log("Mensaje de barra=$message")
+        }
         if (json != null) {
             try {
                 pump?.configure(json)

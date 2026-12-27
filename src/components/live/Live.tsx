@@ -22,6 +22,7 @@ import type { Blinds } from "@/vision/blinds";
 import type { LiveTable } from "@/vision/live-table";
 import { Amounts } from "./Amounts";
 import { liveMoney, resolveTable, type Corrections } from "./money";
+import { barMessage, correction, order } from "./messages";
 import { CardPad } from "./CardPad";
 
 /** Cartas que hay en la mesa al terminar cada paso. */
@@ -30,11 +31,6 @@ const streetOf = (cards: number) => (cards < 2 ? 0 : cards < 5 ? 1 : cards < 6 ?
 const SEATS = ["UTG", "+1", "LJ", "HJ", "CO", "BTN", "SB", "BB"] as const;
 const [BUTTON, BIG] = [5, 7];
 
-/** La jugada en imperativo y con las mínimas palabras: tiene que leerse a un metro. */
-export function order(move: Move, toCall: number): string {
-  if (move.allIn && move.kind !== "call") return "All-in";
-  return { fold: "Tira", check: "Pasa", call: `Paga ${num(toCall)}`, bet: `Apuesta ${num(move.to)}`, raise: `Sube a ${num(move.to)}` }[move.kind];
-}
 const said = (m: Move) => (m.kind === "check" ? "Si pasa" : m.kind === "call" ? "Si paga" : m.allIn ? "Si va all-in" : m.kind === "bet" ? `Si apuesta ${num(m.to)}` : `Si sube a ${num(m.to)}`);
 const money = (step: PlanStep) => (step.ev === null ? null : `${step.ev > 0.05 ? "+" : ""}${num(step.ev)}`);
 
@@ -66,7 +62,7 @@ function preflopAdvice(table: PreflopTable, me: number, line: readonly PreflopAc
   const limped = kind === "call" && before.length === 1 && before[0].kind === "call";
   return {
     when: before.length ? `Si ${before[0].kind === "call" ? "completa" : "sube"} ${SEATS[before[0].player]}` : "Si nadie ha entrado",
-    text: limped ? "Pasa" : { fold: "Tira", call: before.length ? "Paga" : "Completa", raise: `Sube a ${num(to)}`, allin: "All-in" }[kind],
+    text: limped ? "Pasar" : { fold: "Retirarse", call: "Igualar", raise: `Subir a ${num(to)} BB`, allin: "All-in" }[kind],
     mixed: spot.play[k][c] < 0.85,
   };
 }
@@ -283,20 +279,24 @@ export function Live({ onClose }: { onClose: () => void }) {
     setDoubt(mark);
     if (all.length > cards.length) submit(all);
   };
-  const action = doubt !== null ? "Toca " + (doubt + 1)
-    : edit ? "Corrigiendo"
-    : !adding && block ? block + " · Toca"
-    : needsLine ? "Línea"
-    : me < 0 ? "Toca posición"
-    : adding ? (cards.length >= 2 && cards.length < 5 ? advice?.text : "") ?? ""
-    : main && answer && answer.data.rarest >= ASSUMPTIONS.unknown ? order(main.move, main.toCall) + " · BB" : "";
-  const total = data.amounts.pot;
-  const potText = total === undefined ? "" : "Bote " + total;
-  const status = !adding && block === "falta bote" ? "falta bote · Toca" : !table ? level ? "Toca stack" : "Toca ciegas"
-    : action || (adding ? "" : "Calculando…");
-  const info = table && waiting && !needsLine && doubt === null && (adding || block !== "falta bote")
-    ? (cards.length > 0 ? "Espera" : "leyendo…") : status;
-  const overlay = [potText, info].filter(Boolean).join(" · ");
+  const fix = correction(block, data);
+  const previousStreet = cards.length === 5 ? "flop" : "turn";
+  const prompt = needsLine ? "¿Cómo acabó el " + previousStreet + "?"
+    : !adding ? fix
+    : me < 0 ? "Indica tu posición"
+    : cards.length === 2 && !advice ? "Revisa posiciones" : null;
+  const decision = adding
+    ? cards.length === 2 && advice ? advice.when + " → " + advice.text : "Leyendo cartas…"
+    : error?.key === key ? "Error al calcular"
+    : !answer ? null
+    : !main || answer.data.rarest < ASSUMPTIONS.unknown ? "Sin veredicto"
+    : main.move.kind === "call" && data.amounts.call !== undefined && !main.move.allIn
+      ? "Igualar " + data.amounts.call
+      : order(main.move, main.toCall);
+  const overlay = barMessage({
+    read, configured: !!table, blind:data.amounts.blind, pot:data.amounts.pot,
+    cards:cards.length, doubt, editing:!!edit, prompt, decision,
+  });
   const { controls, gate } = useCapture(receive, overlay, () => setRead(null), !table);
   const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (
@@ -306,10 +306,10 @@ export function Live({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-ink">Salir</button>
       </header>
       {gate || (!table ? (
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5">
+        <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-4 overflow-y-auto py-4">
           {android && <p role="status" className="text-center text-sm text-muted">
             {level ? "Ciegas " + level.small + "/" + level.big + " · Elige tu stack en BB" :
-              "Cambia a la mesa para detectar ciegas y stack. También puedes indicar la ciega grande y elegir tus BB."}
+              "Abre una mesa en BCPoker. La barra muestra la jugada sugerida. Si dice «ApexPoker», vuelve aquí para corregir el dato. La barra no se puede pulsar."}
           </p>}
           {android && <label className="text-sm">Ciega grande manual
             <input type="text" inputMode="decimal" placeholder={String(level?.big ?? "Auto")} defaultValue={fixedData.amounts.blind}
@@ -318,9 +318,10 @@ export function Live({ onClose }: { onClose: () => void }) {
                 setFixedData({ ...fixedData, amounts:{ ...fixedData.amounts, blind: Number.isFinite(value) && value > 0 ? value : undefined } });
               }} />
           </label>}
+          {android && <p className="text-sm text-muted">Si falla la lectura, escribe la ciega grande y elige tus BB en Torneo o Cash. Divide tus fichas por la ciega grande. Con 6 000 fichas y ciega 200 tienes 30 BB. Elige el valor más cercano.</p>}
           {(["torneo", "cash"] as const).map((format) => (
             <div key={format} role="group" aria-label={format === "torneo" ? "Torneo" : "Cash"} className="flex flex-col gap-2">
-              <h2 className="text-2xl font-bold">{format === "torneo" ? "Torneo" : "Cash"} <span className="text-base font-normal text-muted">ciegas que tienes</span></h2>
+              <h2 className="text-2xl font-bold">{format === "torneo" ? "Torneo" : "Cash"} <span className="text-sm font-normal text-muted">ciegas que tienes (BB)</span></h2>
               <div className="grid grid-cols-4 gap-2">
                 {PREFLOP.filter((t) => t.format === format).map((t) => <button key={t.id} type="button" onClick={() => choose(t.id)} className="min-h-16 rounded-2xl bg-panel text-2xl font-bold tabular-nums">{t.stack}</button>)}
               </div>
@@ -346,10 +347,10 @@ export function Live({ onClose }: { onClose: () => void }) {
             </button>
           )}
           <button className="min-h-9 shrink-0 rounded-lg bg-panel px-2 text-sm font-semibold text-accent" onClick={() => setEdit(fixedData)}>
-            {adding ? "Posición manual · Ciega grande" :
+            {adding ? "Posición manual · Ciega grande · Corregir" :
               `Bote ${data.amounts.pot ?? "—"} · A pagar ${data.amounts.call ?? "—"} · Corregir`}
           </button>
-          {edit && draft && <Amounts fixed={edit} read={read} blind={level?.big} onChange={setEdit} onClose={() => setEdit(null)}
+          {edit && draft && <Amounts fixed={edit} read={read} blind={level?.big} focus={!adding && block === "falta bote" ? data.amounts.pot === undefined ? "pot" : "call" : undefined} onChange={setEdit} onClose={() => setEdit(null)}
             onSave={v => { setFixedData(v); setEdit(null); }}>
             <Seats label="Yo" value={draft.me ?? -1} onPick={p => setEdit({ ...edit, me: p, him: p === edit.him ? undefined : edit.him })} />
             <Seats label="Él" value={draft.him ?? -1} off={draft.me} onPick={p => setEdit({ ...edit, him: p })} />
@@ -365,7 +366,7 @@ export function Live({ onClose }: { onClose: () => void }) {
               <div className="flex min-h-12 shrink-0 items-center justify-between gap-2">
                 <h2 className="text-2xl font-bold leading-tight">{title}<span className="block text-sm font-normal text-muted">{missing === 1 ? "falta 1" : `faltan ${missing}`}</span></h2>
                 {cards.length >= 2 && cards.length < 5 && advice ? (
-                  <p className="text-right leading-tight" data-testid="live-preflop"><span className="block text-sm text-muted">{advice.when}</span><b className="text-3xl font-extrabold text-accent">{advice.text}</b>{advice.mixed && <span className="block text-xs text-muted">la tabla mezcla aquí</span>}</p>
+                  <p className="text-right leading-tight" data-testid="live-preflop"><span className="block text-sm text-muted">{advice.when}</span><b className="text-2xl font-extrabold text-accent">{advice.text}</b>{advice.mixed && <span className="block text-xs text-muted">la tabla mezcla aquí</span>}</p>
                 ) : cards.length < 2 && <button type="button" onClick={() => { manual.current = true; pending.current = null; setTable(null); }} className="min-h-11 rounded-lg bg-panel px-3 text-sm font-semibold text-accent">{table.format === "torneo" ? "Torneo" : "Cash"}, {table.stack}</button>}
               </div>
               <CardPad used={cards} blocked={street === 1 && !now && me >= 0} onPick={pick}>
@@ -373,10 +374,10 @@ export function Live({ onClose }: { onClose: () => void }) {
               </CardPad>
             </>
           ) : block || needsLine || waiting ? (
-            <div className="flex flex-1 flex-col justify-center gap-4">
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
               {waiting && !block && !needsLine && <p role="status">Esperando tu turno</p>}
-              {block && <button className="min-h-16 rounded-xl bg-panel p-3 text-xl font-bold text-warn" onClick={() => setEdit(fixedData)}>{block} · Toca para corregir</button>}
-              {needsLine && <p className="text-lg">Indica cómo acabó la calle anterior</p>}
+              {block && <button className="min-h-16 rounded-xl bg-panel p-3 text-xl font-bold text-warn" onClick={() => setEdit(fixedData)}>{fix} · Corregir</button>}
+              {needsLine && <p className="text-lg">¿Cómo acabó el {previousStreet}? Indica las apuestas de esa ronda.</p>}
               {needsLine && !lastAnswer?.data.closings.length && <ManualClose seat={start?.seat} onNext={next} />}
               <Next closings={lastAnswer?.data.closings ?? []} seat={start?.seat ?? 0} onNext={next} onAgain={again} />
             </div>
@@ -416,7 +417,7 @@ function Verdict({ main, lines, answer, left, error, seat, last, onNext, onAgain
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex min-h-0 flex-1 flex-col justify-center" aria-live="polite">
         <p className="text-2xl text-muted">{main.after ? said(main.after) : "Ahora"}</p>
-        <p className="text-[clamp(3rem,17vw,5.5rem)] font-extrabold leading-[1.02] tracking-tight" data-testid="live-verdict">{order(main.move, main.toCall)}</p>
+        <p className="text-[clamp(2rem,10vw,4.5rem)] font-extrabold leading-[1.02] tracking-tight" data-testid="live-verdict">{order(main.move, main.toCall)}</p>
         <p className="mt-1 text-3xl font-bold text-accent tabular-nums" data-testid="live-ev">
           {main.move.kind === "fold" && ev !== null ? `Pagar da ${ev} BB` : ev !== null ? `${ev} BB` : <span className="text-lg font-normal text-muted">{answer.pace.failed ? "Sin cifra en este dispositivo" : SHORT[main.doubt ?? "early"]}</span>}
         </p>
@@ -428,7 +429,7 @@ function Verdict({ main, lines, answer, left, error, seat, last, onNext, onAgain
           {lines.map((s, i) => (
             <li key={i} className="flex items-center justify-between gap-2 rounded-xl bg-panel px-3 py-2">
               <span className="text-lg leading-tight text-muted">{said(s.after!)}</span>
-              <span className="text-right text-2xl font-bold leading-tight">{order(s.move, s.toCall)}{money(s) !== null && s.move.kind !== "fold" && <span className="ml-2 text-base font-normal text-accent tabular-nums">{money(s)}</span>}</span>
+              <span className="text-right text-lg font-bold leading-tight">{order(s.move, s.toCall)}{money(s) !== null && s.move.kind !== "fold" && <span className="ml-2 text-base font-normal text-accent tabular-nums">{money(s)}</span>}</span>
             </li>
           ))}
         </ul>

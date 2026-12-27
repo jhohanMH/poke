@@ -1,0 +1,55 @@
+import { expect, test, vi } from "vitest";
+import { barMessage, correction, order } from "@/components/live/messages";
+import { liveMoney, resolveTable } from "@/components/live/money";
+import { AmountReader } from "@/vision/amount-reader";
+import { accepted, type LiveTable } from "@/vision/live-table";
+import { SURE } from "@/vision/hand-tracker";
+
+const read: LiveTable = { turn:true, ring:null, holding:[], amounts:{}, rejected:[] };
+const active = {
+  read, configured:true, cards:5, doubt:null, editing:false, prompt:null, decision:"Pasar", pot:1200,
+};
+
+test("la barra usa los nombres de los botones y reserva las BB para las cantidades", () => {
+  const move = {to:3, allIn:false};
+  expect(order({...move,kind:"fold"},2)).toBe("Retirarse");
+  expect(order({...move,kind:"check"},0)).toBe("Pasar");
+  expect(order({...move,kind:"call"},2)).toBe("Igualar 2 BB");
+  expect(order({...move,kind:"raise"},2)).toBe("Subir a 3 BB");
+  expect(barMessage(active)).toBe("Pasar · Bote 1200");
+});
+
+test("ni el lobby ni una preselección inactiva deben pedir ciegas ni mostrar la jugada", () => {
+  expect(barMessage({...active,cards:0,configured:false})).toBe("Buscando mesa…");
+  expect(barMessage({...active,configured:false,read:{...read,turn:false}})).toBe("Esperando tu turno");
+  expect(barMessage({...active,configured:false})).toBe("ApexPoker → Indica la ciega grande");
+  expect(barMessage({...active,configured:false,blind:200})).toBe("ApexPoker → Elige tus BB");
+  expect(barMessage({...active,doubt:3})).toBe("ApexPoker → Corrige carta 4");
+});
+
+test("pago dudoso con bote correcto pide solo el campo A pagar y retira la jugada", () => {
+  const call = accepted("call", {raw:"534",value:534,confidence:.8585});
+  const data = resolveTable({...read,amounts:{pot:1200,call}}, {amounts:{}});
+  const block = liveMoney(data,0,[]);
+  expect(block).toBe("falta bote");
+  const prompt = correction(String(block),data);
+  expect(barMessage({...active,prompt})).toBe("ApexPoker → Indica «A pagar» · Bote 1200");
+  expect(correction("falta bote",resolveTable(read,{amounts:{call:0}}))).toBe("Indica el bote");
+  expect(correction("Falta posición",resolveTable(read,{me:2,amounts:{}}))).toBe("Elige rival");
+});
+
+test("dos segmentaciones contradictorias o varias copias bajo el umbral siguen rechazadas", () => {
+  const reader = new AmountReader({});
+  const sample = {width:1,height:1,x:0,y:0,data:new Uint8Array(4)};
+  const retry = () => accepted("call",reader.readLive(sample,sample,"button",SURE));
+  const low = {raw:"534",value:534,confidence:.8585};
+  const high = {...low,confidence:.94};
+  const mock = vi.spyOn(reader,"readScored").mockReturnValue(low);
+  expect(retry()).toBeUndefined();
+  mock.mockReturnValueOnce(low).mockReturnValueOnce(high).mockReturnValueOnce({...high,raw:"584",value:584});
+  expect(retry()).toBeUndefined();
+  mock.mockReturnValueOnce(low).mockReturnValueOnce(high);
+  expect(retry()).toBe(534);
+  mock.mockReturnValueOnce({raw:"4$$.70",value:null,confidence:0});
+  expect(retry()).toBeUndefined();
+});
