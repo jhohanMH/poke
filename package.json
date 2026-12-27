@@ -12,9 +12,13 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --project unit",
     "test:browser": "vitest run --project browser",
-    "bench": "tsx bench/engine.ts"
+    "bench": "tsx bench/engine.ts",
+    "android:sync": "npm run build && node -e \"const fs=require('node:fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('out','dist',{recursive:true})\" && cap sync android"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "mediabunny": "^1.66.8",
     "next": "16.5.3",
     "react": "19.3.1",

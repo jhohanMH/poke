@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ApexPoker</string>
+    <string name="title_activity_main">ApexPoker</string>
+    <string name="package_name">app.apexpoker.live</string>
+    <string name="custom_url_scheme">app.apexpoker.live</string>
+</resources>
