@@ -21,7 +21,7 @@ function centre(label: string, x: number, y: number, w: number, h: number): Zone
 }
 
 // Orden compartido con el servicio. Se conservan las siete calibraciones originales.
-export const LIVE_ZONES: Zone[] = [
+const standard: Zone[] = [
   ...SLOTS.map(label => ({ label, roi: profile.rois[label], w: CARD_TILE.width, h: CARD_TILE.height })),
   { label: "Total (amarillo)", roi: profile.rois.pot, w: 320, h: 48 },
   { label: "A pagar", roi: profile.call, w: 120, h: 58 },
@@ -43,35 +43,55 @@ export const LIVE_ZONES: Zone[] = [
 
 export const DESIGNS = { auto: "Automático", four: "4 asientos", ring: "Anillo 6/8", compact: "Torneo compacto" };
 export type Design = keyof typeof DESIGNS;
+// Mantener las calibraciones 0..46. En automático se reciben los dos
+// diseños en el mismo lote para no mezclar importes de instantes distintos.
+const bets = [
+  [283,1496],[283,1109],[283,768],[283,727],[540,676],
+  [796,727],[796,768],[796,1109],[796,1496],[283,936],[796,936],
+].map(([x,y],i) => centre("Apuesta " + (RIVALS[i] ?? (i === 9 ? "B · 4" : "H · 4")),x,y,152,42));
+const title = centre("Identificador de mesa",540,978,420,38);
+const compact = [
+  [7,545,743.5,230,63],[8,920,1485,80,60],[9,540,1630,80,60],
+  [0,485,1745,96,134],[1,575,1745,96,134],[19,452,1630,30,30],
+  [38,540,680,120,60],[39,540,826,540,46],[40,530,1515,620,140],[58,540,788,420,34],
+];
+const base = [...standard,...bets,title];
+export const LIVE_ZONES = [...base,...compact.map(([i,x,y,w,h]) => {
+  const zone = centre(base[i].label + " · compacto",x,y,w,h);
+  return [0,1,40].includes(i) ? {...zone,w:base[i].w,h:base[i].h} : zone;
+})];
+
 export function defaultZones(design: Design) {
   const zones = LIVE_ZONES.map(z => z.roi);
-  if (design === "compact") {
-    const box = (i: number, x: number, y: number, w: number, h: number) => {
-      zones[i] = centre("",x,y,w,h).roi;
-    };
-    box(38,540,680,120,60);
-    box(7,545,743.5,230,63);
-    box(8,920,1485,80,60);
-    box(9,540,1630,80,60);
-    box(0,485,1745,96,134);
-    box(1,575,1745,96,134);
-    box(39,540,826,540,46);
-    box(40,530,1515,620,140);
-    box(19,452,1630,30,30);
-  }
+  if (design === "compact") compact.forEach(([i],j) => zones[i] = zones[base.length+j]);
   return zones;
 }
 
+export function compactTiles(tiles: Pixels[]) {
+  const result = tiles.slice();
+  compact.forEach(([i],j) => result[i] = tiles[base.length+j]);
+  return result;
+}
+
+export function compactIndex(index: number) {
+  const j = compact.findIndex(([i]) => i === index);
+  return j < 0 ? index : base.length+j;
+}
+
 /** Excluye la preselección gris. Retirarse puede quedar rojo por sí solo. Exigir el control derecho verde o dorado. */
-export function myTurn(px: Pixels) {
-  let active = 0;
+export function myTurn(px: Pixels, button = false) {
+  let active = 0, sampled = 0;
   for (let i=0; i<px.data.length; i+=16) {
     const [r,g,b] = [px.data[i],px.data[i+1],px.data[i+2]];
 
     const x = (i / 4 % px.width) / px.width;
-    if (x > .72 && ((g>140 && g>1.6*r && g>1.2*b) || (r>200 && g>115 && g<235 && b<90))) active++;
+    const y = Math.floor(i/4/px.width)/px.height;
+    // El fieltro verde alrededor de un botón gris no es una señal de turno.
+    if (!button && (x < .78 || x > .92 || y < .25 || y > .75)) continue;
+    sampled++;
+    if ((g>140 && g>1.6*r && g>1.2*b) || (r>200 && g>115 && g<235 && b<90)) active++;
   }
-  return active > px.width * px.height / 4 * .045;
+  return active > sampled * .45;
 }
 
 /** La flecha y el botón dorado se distinguen sin leer números preflop. */
@@ -104,6 +124,10 @@ export function readRing(heroDeals: boolean, seats: ReturnType<typeof liveSeat>[
 }
 
 export interface LiveTable {
+  bets?: Partial<Record<Rival,number>>;
+  changedTable?: boolean;
+  pendingLevel?: boolean;
+  visibleLevel?: boolean;
   ring: Ring | null;
   holding: Rival[];
   amounts: Amounts;
@@ -130,6 +154,12 @@ export class TableReader {
   private lastBlinds = "";
   private lastStack?: number;
   private level?: Blinds;
+  private lastPrice = "";
+
+  newHand() {
+    this.previous = this.lastPrice = this.lastBlinds = "";
+    this.lastStack = undefined;
+  }
 
   read(px: Pixels[], postflop: boolean, design: Design = "auto", setup = false, activeOnly = false): LiveTable {
     const rest = px.slice(SLOTS.length + 3);
@@ -170,23 +200,24 @@ export class TableReader {
     const blinds = readBlinds(px[39]);
     const confirmed = blinds && this.lastBlinds === JSON.stringify(blinds) ? blinds : undefined;
     this.lastBlinds = JSON.stringify(blinds);
-    // TableReader se renueva con cada mano. Una animación puede ocultar las
-    // ciegas justo cuando el stack se estabiliza. No mezclar dos niveles.
+    // Conservar el nivel entre manos y reiniciar el stack al cambiar las ciegas.
     if (confirmed) {
       if (JSON.stringify(this.level) !== this.lastBlinds) this.lastStack = undefined;
       this.level = confirmed;
     }
-    if (!blinds && !postflop && !setup) this.level = undefined;
-    const level = blinds && !confirmed ? undefined : this.level;
-    const turn = myTurn(px[40]);
+
+    const pendingLevel = !!blinds && !confirmed && JSON.stringify(this.level) !== this.lastBlinds;
+    const level = pendingLevel ? undefined : this.level;
+    const turn = design === "compact" ? myTurn(px[8],true) : myTurn(px[40]);
     const prices = postflop && (!activeOnly || turn);
     let depth: number | undefined;
     let setupStack: number | undefined;
-    if (prices || (setup && level)) {
+    const preflop = turn && !postflop && activeOnly && (level || ring);
+    if (prices || (setup && level) || preflop) {
       const chips = read("stack", 9, "white");
-      if (level && chips !== undefined && chips === this.lastStack) {
+      if (chips !== undefined && chips === this.lastStack) {
         setupStack = chips;
-        if (chips > 0) depth = chips/level.big;
+        if (level && chips > 0) depth = chips/level.big;
       }
       this.lastStack = chips;
       if (!prices) delete amounts.stack;
@@ -194,7 +225,8 @@ export class TableReader {
     let bubble: number | undefined;
     if (prices) {
       read("pot", 7, "yellow");
-      read("call", 8, "button");
+      const call = read("call", 8, "button");
+      if (call === 0 && actionControl(px[8]) !== "check") delete amounts.call;
       // El globo excluye las apuestas aún en mesa. No puede sustituir al total.
       if (amounts.pot === undefined) bubble = read("pot", 38, "white", true);
       seats.forEach((seat, i) => {
@@ -203,8 +235,39 @@ export class TableReader {
         read(RIVALS[i], index, "white");
       });
     }
-    const control = turn && !postflop ? actionControl(px[8]) : undefined;
+    const bets: LiveTable["bets"] = {};
+    let control: LiveTable["control"];
+    if (preflop) {
+      control = actionControl(px[8]);
+      if (control === "check") amounts.call = 0;
+      else if (!control) read("call",8,"button");
+      for (const [i,r] of RIVALS.entries()) {
+        if (!seats[i].occupied && !seats[i].holding) continue;
+        if (amounts.call && level && amounts.call > level.big * 1.3) {
+          read(r,four && i === 1 ? 41 : four && i === 7 ? 44 : 10+i,"white");
+        }
+        const index = four && i === 1 ? 56 : four && i === 7 ? 57 : 47+i;
+        const tile = px[index];
+        const result = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"white",SURE);
+        const value = accepted(r,result);
+        if (value !== undefined && value > 0) bets[r] = value;
+        else if (result.raw) {
+          const reason = "apuesta" + r + "=" + (result.value === null ? "ilegible" : "conf." + result.confidence.toFixed(4));
+          failures.push({index,reason,raw:result.raw});
+          rejected.push(reason);
+        }
+      }
+      const price = JSON.stringify([key,control,amounts,bets]);
+      if (price !== this.lastPrice) {
+        delete amounts.call;
+        control = undefined;
+      }
+      this.lastPrice = price;
+    } else {
+      this.lastPrice = "";
+      if (turn && !postflop) control = actionControl(px[8]);
+    }
     return { ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
-      blinds:activeOnly ? level : confirmed, turn, control, four, depth, setupStack, bubble };
+      blinds:activeOnly ? level : confirmed, turn, control, bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

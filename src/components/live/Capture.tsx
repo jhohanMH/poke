@@ -7,7 +7,9 @@ import { CARD_TILE, type Pixels, type Roi } from "@/vision/atlas";
 import { CardReader, type CardReading } from "@/vision/card-reader";
 import { HandTracker, doubtful, SURE } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
-import { defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
+import { TableIdentity } from "@/vision/table-id";
+import { readBlinds } from "@/vision/blinds";
+import { compactTiles, compactIndex, defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
 import { BarUpdates } from "./messages";
 import { LiveHistory } from "./history";
 import { Stabilizer } from "@/vision/stabilizer";
@@ -31,12 +33,18 @@ const native = registerPlugin<{
 }>("Capture");
 
 
-const sized = (zones: Roi[]) => zones.map((z, i) => ({ ...z, w: LIVE_ZONES[i].w, h: LIVE_ZONES[i].h }));
+const sized = (zones: Roi[], design: Design) => zones.map((z, i) => {
+  const source = design === "compact" && i >= 59 ? zones.findIndex((_,j) => compactIndex(j) === i) : i;
+  return { ...(zones[source] ?? z), w: LIVE_ZONES[i].w, h: LIVE_ZONES[i].h };
+});
 const key = BCPOKER_MOBILE.id + ":capture";
 const tile = { ...CARD_TILE, x: 0, y: 0 };
 
 export class LiveReader {
   private previous: Pixels[] = [];
+  private identity = new TableIdentity();
+  private compact = false;
+  private design?: Design;
   private seats = new TableReader();
   private reader = new CardReader(BCPOKER_MOBILE.cards);
   private stable = new Stabilizer(7);
@@ -72,10 +80,33 @@ export class LiveReader {
   }
 
   observe(tiles: Pixels[], ms: number, design: Design = "auto", setup = false) {
+    const alt = compactTiles(tiles);
+    const normalBlind = readBlinds(tiles[39]);
+    const altBlind = design === "auto" && !normalBlind ? readBlinds(alt[39]) : null;
+    const heroSeen = (set: Pixels[]) => set.slice(0,2).every(p => {
+      const r = this.reader.read(p,tile);
+      return r.present && r.card !== null && r.confidence >= SURE;
+    });
+    const useCompact = design === "compact" || (design === "auto" && !normalBlind &&
+      (!!altBlind || (!heroSeen(tiles) && (this.compact || heroSeen(alt)))));
+    if (useCompact) tiles = alt;
+    const switched = this.design !== undefined && (this.design !== design || useCompact !== this.compact);
+    this.design = design;
+    this.compact = useCompact;
+    if (switched) this.identity = new TableIdentity();
+    if (switched || this.identity.changed(tiles[58])) {
+      this.seats = new TableReader();
+      this.history = new LiveHistory();
+      this.tracker = new HandTracker();
+      this.stable = new Stabilizer(7);
+      this.hero = this.board = false;
+      this.pendingSince = undefined;
+      return { slots:null, table:{changedTable:true,ring:null,holding:[],amounts:{},rejected:[]} as LiveTable };
+    }
     const readings = tiles.slice(0, 7).map(px => this.reader.read(px, tile));
     const slots = this.push(readings, ms);
     if (!slots) {
-      this.seats = new TableReader();
+      this.seats.newHand();
       this.history = new LiveHistory();
       this.pendingSince = undefined;
       return { slots, table: null };
@@ -85,7 +116,8 @@ export class LiveReader {
     const evidence = !setup || slots.slice(0, 5).some(s => s.card !== null && !s.uncertain);
     const postflop = evidence && slots.slice(2, 5).every((s, i) =>
       readings[i+2].present && (s.card !== null || s.uncertain));
-    const table = this.seats.read(tiles, postflop, design, setup && readings.slice(0, 2).every(r => r.present), true);
+    const table = this.seats.read(tiles, postflop, useCompact ? "compact" : design, setup && readings.slice(0, 2).every(r => r.present), true);
+    if (useCompact && design === "auto") table.failures?.forEach(f => f.index = compactIndex(f.index));
     // Al aparecer otra carta, retirar la decisión anterior desde el primer fotograma.
     const count = slots.findIndex(s => s.uncertain || s.card === null);
     const ready = count < 0 ? slots.length : count;
@@ -143,7 +175,7 @@ function savedZones(design: Design) {
   try {
     const raw = localStorage.getItem(key + ":" + design) ?? (design === "auto" ? localStorage.getItem(key) : null);
     const saved: Roi[] = JSON.parse(raw ?? "null");
-    if (Array.isArray(saved) && [7,38,defaults.length].includes(saved.length) && saved.every(z =>
+    if (Array.isArray(saved) && [7,38,47,defaults.length].includes(saved.length) && saved.every(z =>
       [z.x, z.y, z.width, z.height].every(Number.isFinite) &&
       z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.6 && z.height >= 0.01 &&
       z.height <= 0.2 && z.x + z.width <= 1 && z.y + z.height <= 1)) return [...saved, ...defaults.slice(saved.length)];
@@ -178,7 +210,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     setError("");
     try {
       // La respuesta confirma la solicitud. Solo el servicio confirma que está en marcha.
-      await native.start({ zones: sized(savedZones(savedDesign())) });
+      await native.start({ zones: sized(savedZones(savedDesign()),savedDesign()) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Revisa los permisos de captura y superposición");
       setStatus("retry");
@@ -248,8 +280,8 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     if (message) void native.update({ text:message });
   });
   useEffect(() => {
-    if (status === "live") void native.update({ zones: sized(zones) });
-  }, [zones, status]);
+    if (status === "live") void native.update({ zones: sized(zones,design) });
+  }, [zones, status, design]);
 
   if (status === "web") return { controls: null, gate: null };
   const gate = status !== "live" && (
@@ -282,7 +314,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
       </label>
       <p className="my-3 text-sm text-muted">El diseño automático detecta los asientos laterales. En mesas de cuatro se usan B, E y H.</p>
       {zones.map((zone, i) => (design === "four" && i >= 10 && i < 38 && ![14,19,24,33].includes(i)) ||
-        ((design === "ring" || design === "compact") && i >= 41) ? null : <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
+        ((design === "ring" || design === "compact") && i >= 41 && i < 47) || (design !== "auto" && i >= 59) ? null : <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
         <legend>{LIVE_ZONES[i].label}</legend>
         {(["x", "y", "width", "height"] as const).map(k => {
           const min = k === "x" || k === "y" ? 0 : 0.01;

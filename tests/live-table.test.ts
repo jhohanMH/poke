@@ -1,3 +1,4 @@
+import { TableIdentity } from "@/vision/table-id";
 import * as blindReader from "@/vision/blinds";
 import { deflateRawSync } from "node:zlib";
 import { parseBlinds } from "@/vision/blinds";
@@ -16,8 +17,8 @@ const sample = (i: number) => {
     compose(frame, { width, height }, [[roi, { x:0, y:0, width, height }]]));
 };
 
-test("47 recortes válidos para Android, preflop sin OCR y diagnóstico del botón ausente", () => {
-  expect(LIVE_ZONES).toHaveLength(47);
+test("69 recortes válidos para Android, preflop sin OCR y diagnóstico del botón ausente", () => {
+  expect(LIVE_ZONES).toHaveLength(69);
   for (const { roi, w, h } of LIVE_ZONES) {
     expect(roi.x >= 0 && roi.y >= 0 && roi.x + roi.width <= 1 && roi.y + roi.height <= 1).toBe(true);
     expect(roi.width >= .01 && roi.width <= .6 && roi.height >= .01 && roi.height <= .2).toBe(true);
@@ -36,7 +37,7 @@ test("47 recortes válidos para Android, preflop sin OCR y diagnóstico del bot�
   expect(state.amounts.call).toBeUndefined();
 });
 
-test("el puente con RGBA y base64 solo lee importes con tres cartas comunes estables", () => {
+test("el puente con RGBA y base64 lee el pago preflop y reserva el bote para tres cartas comunes estables", () => {
   const live = new LiveReader();
   const encode = (step: number) => sample(step).map((px, i) => {
     if (i === 40) for (let j=0; j<px.data.length; j+=4) px.data.set([40,174,111],j);
@@ -44,8 +45,12 @@ test("el puente con RGBA y base64 solo lee importes con tres cartas comunes esta
   });
   const before = encode(6), after = encode(8);
   const decode = (crops: string[], ms: number) => live.decode({ crops, id: String(ms) });
-  for (const ms of [0, 125, 250, 375]) expect(decode(before, ms).table?.rejected).toEqual([]);
-  expect(decode(after, 500).table?.rejected).toEqual([]);
+  for (const ms of [0, 125, 250, 375]) {
+    const table = decode(before, ms).table;
+    expect(table?.rejected).toContain("call=ilegible");
+    expect(table?.amounts.pot).toBeUndefined();
+  }
+  expect(decode(after, 500).table?.amounts.pot).toBeUndefined();
   decode(after, 625);
   expect(decode(after, 750).table?.rejected).toContain("call=ilegible");
   expect(() => decode([...after.slice(0, -1), "AA=="], 875)).toThrow("Tamaño incorrecto");
@@ -156,7 +161,7 @@ test("el diseño compacto separa los dos importes del subtítulo", () => {
 
 test("la entrega incremental exige un lote inicial y estabiliza recortes idénticos", () => {
   const live = new LiveReader();
-  const crops = Array(47).fill(null);
+  const crops = Array(69).fill(null);
   expect(() => live.decode({ crops, id:"0" })).toThrow("Falta recorte inicial");
   live.decode({crops:sample(8).map(px => Buffer.from(px.data).toString("base64")),id:"0"});
   live.decode({crops,id:"125"});
@@ -204,4 +209,44 @@ test("la ciega confirmada sobrevive a una animación de la misma mano, sin reuti
     chips.mockRestore();
     level.mockRestore();
   }
+});
+
+test("la ciega se conserva al repartir y se reemplaza solo al confirmar el nivel", () => {
+  const reader = new TableReader(), px = sample(6);
+  const mock = vi.spyOn(blindReader,"readBlinds").mockReturnValue(parseBlinds("Ciega actual: 400/800(100)"));
+  const read = () => reader.read(px,false,"auto",false,true);
+  try {
+    read();
+    expect(read().blinds?.big).toBe(800);
+    mock.mockReturnValue(null);
+    for (let i=0; i<5; i++) {
+      reader.newHand();
+      expect(read().blinds?.big).toBe(800);
+    }
+    mock.mockReturnValue(parseBlinds("Ciega actual: 600/1,200(150)"));
+    expect(read().pendingLevel).toBe(true);
+    expect(read().blinds?.big).toBe(1200);
+  } finally { mock.mockRestore(); }
+});
+
+test("rótulo estable, ocultación y cambio confirmado de mesa", () => {
+  const id = new TableIdentity();
+  const tile = (offset:number) => {
+    const data = new Uint8Array(420*38*4);
+    for(let i=0;i<420*38;i++) {
+      const ink = i%420 >= offset && i%420 < offset+40 && i>=420*6 && i<420*32;
+      data.set([40,ink ? 154 : 110,70],i*4);
+    }
+    return {data,width:420,height:38};
+  };
+  const a=tile(30), b=tile(200), blank=tile(500);
+  for (const t of [a,a,a,blank,blank,blank,b,a,b,b]) expect(id.changed(t)).toBe(false);
+  expect(id.changed(b)).toBe(true);
+  expect(id.changed(b)).toBe(false);
+});
+
+test("el fieltro verde no activa el botón gris central", () => {
+  const data = new Uint8Array(248*60*4);
+  for(let p=0;p<248*60;p++) data.set(p%248 > 190 ? [155,155,155] : [30,155,93],4*p);
+  expect(myTurn({data,width:248,height:60})).toBe(false);
 });

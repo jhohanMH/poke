@@ -11,6 +11,12 @@ export interface Blinds {
 }
 
 export function parseBlinds(text: string): Blinds | null {
+  // En los niveles altos del torneo el separador de millares también
+  // llega como punto cuando el lector solo distingue una marca pequeña.
+  if (/^ciega actual:/i.test(text.trim())) {
+    text = text.replace(/\d+(?:[.,]\d+)+/g, n =>
+      /^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(n) ? n.replace(/[.,]/g,"") : n);
+  }
   const m = /^ciega( actual)?:\s*\$?(\d+(?:[.,]\d+)?)\s*\/\s*\$?(\d+(?:[.,]\d+)?)(?:\s*\((\d+)\))?$/i.exec(text.trim());
   if (!m) return null;
   const small = Number(m[2].replace(",", "."));

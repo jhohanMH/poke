@@ -12,7 +12,7 @@ export function crops(file: string, time: number) {
   if (frame.length !== 1080 * 2340 * 4) throw Error(file + " " + time);
   return LIVE_ZONES.map(({roi, w, h}, i) => {
     const data = Buffer.alloc(w*h*4);
-    if (i === 40) {
+    if (i === 40 || i >= 59) {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const sx = Math.floor((roi.x + (x+.5)*roi.width/w)*1080);
         const sy = Math.floor((roi.y + (y+.5)*roi.height/h)*2340);

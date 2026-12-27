@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { LiveHistory } from "@/components/live/history";
-import { groupInfo, preflopAdvice } from "@/components/live/tournament";
+import { customOpen, groupInfo, preflopAdvice } from "@/components/live/tournament";
 import { resolveTable } from "@/components/live/money";
 import { barMessage } from "@/components/live/messages";
 import { loadPreflop, nearest } from "@/gto/preflop-data";
@@ -63,14 +63,14 @@ test("si vuelve la acción preflop se retira la apertura, y la mano siguiente pa
   const h = new LiveHistory();
   const table = await loadPreflop("torneo-30");
   const me = 0;
-  const state = () => cash({ ring:{me,positions:{A:4}} });
+  const state = () => cash({ ring:{me,positions:{A:7}}, bets:{A:200}, amounts:{call:200}, blinds:{small:100,big:200,ante:25,format:"torneo"} });
   const first = twice(h,2,state());
-  expect(preflopAdvice(table,me,[],[0,1],first)?.when).toMatch(/nadie/);
+  expect(preflopAdvice(table,me,[],[0,1],first)?.when).toBe("");
   for (let i=0; i<4; i++) h.observe({...state(),turn:false},2);
   const next = twice(h,2,state());
-  expect(preflopAdvice(table,me,[],[0,1],next)?.text).toMatch(/Sin veredicto/);
+  expect(preflopAdvice(table,me,[],[0,1],next)).toBeNull();
   expect(twice(new LiveHistory(),2,state()).repeat).toBe(false);
-  expect(preflopAdvice(table,me,[],[0,1],{...next,control:"check"})?.text).toBe("Puedes pasar gratis");
+  expect(preflopAdvice(table,me,[],[0,1],{...next,control:"check"})?.text).toBe("Pasar");
 });
 
 test("varios rivales, informar del coste sin asumir que un pago ausente permite pasar", () => {
@@ -86,10 +86,10 @@ test("3,92 a 0,05 selecciona la tabla cash y la barra distingue carga, paso y ce
   const read = cash({ setupStack:3.92, depth:3.92/.05 });
   expect(nearest("cash",read.depth!).id).toBe("cash-100");
   const s = { read, cards:2, blind:.05, configured:false, editing:false, doubt:null, prompt:null, decision:null };
-  expect(barMessage(s)).toBe("Cargando tabla…");
-  expect(barMessage({...s,read:cash({control:"check"})})).toBe("Puedes pasar gratis");
-  expect(barMessage({...s,read:cash({setupStack:0})})).toBe("Sin fichas para apostar");
-  expect(barMessage({...s,configured:true,read:cash({transition:true}),decision:"Retirarse"})).toBe("Leyendo cartas…");
+  expect(barMessage(s)).toBe("Comprobando…");
+  expect(barMessage({...s,read:cash({control:"check"})})).toBe("Pasar");
+  expect(barMessage({...s,read:cash({setupStack:0})})).toBe("Comprobando…");
+  expect(barMessage({...s,configured:true,read:cash({transition:true}),decision:"Retirarse"})).toBe("Comprobando…");
 });
 
 test("si baja mi stack en la misma ronda, no tratar la resubida como primera apuesta", () => {
@@ -98,4 +98,17 @@ test("si baja mi stack en la misma ronda, no tratar la resubida como primera apu
   const raised = cash({amounts:{pot:4.32,call:.42,stack:.56,A:0}});
   h.observe(raised,7);
   expect(raised.needsPut).toBe(true);
+});
+
+test("apertura medida, ciegas descontadas y falta de evidencia", async () => {
+  const table = await loadPreflop("torneo-20");
+  const s = cash({ring:{me:6,positions:{A:0,I:7}},holding:["A","I"],bets:{A:960,I:480},
+    amounts:{call:720},blinds:{big:480,small:240,ante:60,format:"torneo"}});
+  const result = (data:LiveTable) => preflopAdvice(table,6,[],parseCards("7d 2c") as [number,number],data);
+  expect(result(s)).toMatchObject({when:"",text:"Retirarse"});
+  expect(result({...s,bets:{I:480}})).toBeNull();
+  expect(result({...s,amounts:{call:960}})).toBeNull();
+  expect(result({...s,amounts:{}})).toBeNull();
+  const wide = cash({ring:{me:7,positions:{A:4,G:5,I:6}},amounts:{call:.2,A:2.38,I:4.44,G:7},setupStack:2.45,bets:{A:.25,I:.02}});
+  expect(customOpen(wide,await loadPreflop("cash-50"))?.open).toBe(5);
 });

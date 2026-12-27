@@ -84,7 +84,7 @@ internal class FramePump(
         crops = next
         if (old != null) worker.post { old.close() }
         lastImage = SystemClock.elapsedRealtime()
-        log("ImageReader ${w}x$h RGBA_8888 densidad=$density zonas=47")
+        log("ImageReader ${w}x$h RGBA_8888 densidad=$density zonas=69")
     }
 
     fun configure(json: String) {
@@ -197,7 +197,7 @@ internal class FramePump(
                 if (result == "true") {
                     fullFrame = regions !== crops || !plugin.background
                     delivered++
-                    if (delivered == 1L) log("Primer fotograma procesado: 47 recortes")
+                    if (delivered == 1L) log("Primer fotograma procesado: 69 recortes")
                     status("")
                     service.frameReady()
                 } else {

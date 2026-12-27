@@ -18,7 +18,7 @@ internal class CardCrops(json: String, width: Int, height: Int) {
     init {
         val array = JSONArray(json)
         // 38 zonas originales, globo, ciegas, acciones y dos asientos alternativos.
-        require(array.length() == 47)
+        require(array.length() == 69)
         tiles = List(array.length()) { i ->
             val z = array.getJSONObject(i)
             val w = z.getInt("w")

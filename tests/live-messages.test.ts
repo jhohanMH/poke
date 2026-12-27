@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { BarUpdates, barMessage, correction, order } from "@/components/live/messages";
+import { BarUpdates, barMessage, chipOrder, correction, order } from "@/components/live/messages";
 import { liveMoney, resolveTable } from "@/components/live/money";
 import { AmountReader } from "@/vision/amount-reader";
 import { accepted, type LiveTable } from "@/vision/live-table";
@@ -16,15 +16,15 @@ test("la barra usa los nombres de los botones y reserva las BB para las cantidad
   expect(order({...move,kind:"check"},0)).toBe("Pasar");
   expect(order({...move,kind:"call"},2)).toBe("Igualar 2 BB");
   expect(order({...move,kind:"raise"},2)).toBe("Subir a 3 BB");
-  expect(barMessage(active)).toBe("Pasar · Bote 1200");
+  expect(barMessage(active)).toBe("Pasar");
 });
 
 test("ni el lobby ni una preselección inactiva deben pedir ciegas ni mostrar la jugada", () => {
   expect(barMessage({...active,cards:0,configured:false})).toBe("Buscando mesa…");
   expect(barMessage({...active,configured:false,read:{...read,turn:false}})).toBe("Esperando tu turno");
-  expect(barMessage({...active,configured:false})).toBe("ApexPoker → Indica la ciega grande");
-  expect(barMessage({...active,configured:false,blind:200})).toBe("ApexPoker → Indica tus fichas");
-  expect(barMessage({...active,doubt:3})).toBe("ApexPoker → Corrige carta 4");
+  expect(barMessage({...active,configured:false})).toBe("Comprobando…");
+  expect(barMessage({...active,configured:false,blind:200})).toBe("Comprobando…");
+  expect(barMessage({...active,doubt:3})).toBe("Comprobando…");
 });
 
 test("pago dudoso con bote correcto pide solo el campo A pagar y retira la jugada", () => {
@@ -33,7 +33,7 @@ test("pago dudoso con bote correcto pide solo el campo A pagar y retira la jugad
   const block = liveMoney(data,0,[]);
   expect(block).toBe("falta bote");
   const prompt = correction(String(block),data);
-  expect(barMessage({...active,prompt})).toBe("ApexPoker → Indica «A pagar» · Bote 1200");
+  expect(barMessage({...active,prompt})).toBe("Comprobando…");
   expect(correction("falta bote",resolveTable(read,{amounts:{call:0}}))).toBe("Indica el bote");
   expect(correction("Falta posición",resolveTable(read,{me:2,amounts:{}}))).toBe("Elige rival");
 });
@@ -63,13 +63,22 @@ test("las formas dudosas de otra app no anuncian turno ni piden configuración",
 
 test("un fotograma incompleto retira la jugada sin pedir un ajuste fugaz", () => {
   const bar = new BarUpdates();
-  const prompt = "ApexPoker → Indica el bote";
-  expect(bar.next("Igualar 0.52", 0)).toBe("Igualar 0.52");
-  expect(bar.next(prompt, 125)).toBe("Comprobando datos…");
-  expect(bar.next("Esperando tu turno", 250)).toBe("Esperando tu turno");
-  expect(bar.next(prompt, 500)).toBe("Comprobando datos…");
-  expect(bar.next(prompt, 875)).toBeUndefined();
-  expect(bar.next(prompt, 1000)).toBe(prompt);
+  expect(bar.next("Igualar 0,52",0)).toBe("Igualar 0,52");
+  expect(bar.next("Buscando mesa…",125)).toBe("Comprobando…");
+  expect(bar.next("Buscando mesa…",2125)).toBeUndefined();
+  expect(bar.next("Buscando mesa…",2126)).toBe("Buscando mesa…");
+  expect(bar.next("Esperando tu turno",2200)).toBe("Esperando tu turno");
+  expect(bar.next("Buscando mesa…",2250)).toBeUndefined();
+  expect(bar.next("Pasar",2400)).toBe("Pasar");
+});
+
+test("solo una acción, sin abreviaturas ni cifras en BB", () => {
+  const move = {to:2.8,allIn:false};
+  expect(chipOrder({...move,kind:"raise"},.5,.2)).toBe("Subir a 1,4");
+  expect(chipOrder({...move,kind:"call"},.05,.52)).toBe("Igualar 0,52");
+  for (const decision of ["Si UTG abrió a 2 BB → Retirarse","Carta alta · Pago 800","Igualar","Subir a 2 BB"]) {
+    expect(barMessage({...active,decision})).toBe("Comprobando…");
+  }
 });
 
 test("0,25 con 89,81 % exige una segmentación independiente del mismo texto sobre el mínimo", () => {

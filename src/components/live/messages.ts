@@ -44,45 +44,45 @@ interface BarState {
   decision: string | null;
 }
 
-/** La barra deja pasar los toques. Toda corrección se hace al volver a ApexPoker. */
-export function barMessage(s: BarState) {
-  if (!s.read || (!s.configured && !s.read.blinds && s.cards < 2 && s.read.amounts.pot === undefined)) {
-    return "Buscando mesa…";
-  }
-  if (s.cards === 0 && s.doubt === null) return s.read.blinds ? "Esperando cartas…" : "Buscando mesa…";
-  const inApp = (message: string) => "ApexPoker → " + message;
-  if (s.editing) return inApp("Termina de corregir");
-  if (!s.read.turn) return "Esperando tu turno";
-  if (s.read.transition) return "Leyendo cartas…";
-  if (s.read.setupStack === 0) return "Sin fichas para apostar";
-  if (!s.configured) {
-    if (s.read.control === "check") return "Puedes pasar gratis";
-    if (s.loading || (!s.manual && s.read.depth)) return "Cargando tabla…";
-    return inApp(s.blind ? "Indica tus fichas" : "Indica la ciega grande");
-  }
-  if (s.doubt !== null) return inApp("Corrige carta " + (s.doubt + 1));
-  if (s.cards < 2) return "Leyendo tus cartas…";
-  const text = s.prompt ? inApp(s.prompt) : s.decision ?? "Calculando…";
-  const withPot = text + " · Bote " + s.pot;
-  return s.pot !== undefined && withPot.length <= 46 ? withPot : text;
+export const checking = "Comprobando…";
+export const chipsText = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
+
+export function chipOrder(move: Move, blind?: number, call?: number) {
+  if (move.kind === "fold") return call === 0 ? "Pasar" : "Retirarse";
+  if (move.kind === "check") return call === 0 ? "Pasar" : checking;
+  if (move.kind === "call") return call && call > 0 ? "Igualar " + chipsText(call) : checking;
+  if (move.allIn) return "All-in";
+  if (!blind || !(move.to > 0)) return checking;
+  const target = Math.round(move.to * blind * (blind >= 1 ? 1 : 100)) / (blind >= 1 ? 1 : 100);
+  return (move.kind === "bet" ? "Apostar " : "Subir a ") + chipsText(target);
 }
 
-/** No conservar el último consejo mientras se comprueba una corrección.
- * El reloj avanza con los lotes del servicio, incluso sin repintado del WebView. */
+/** Solo se publica una acción completa. Las correcciones quedan en la app. */
+export function barMessage(s: BarState) {
+  if (!s.read || (s.cards === 0 && !s.read.visibleLevel && !s.read.ring)) return "Buscando mesa…";
+  if (!s.cards && s.doubt === null) return "Esperando cartas…";
+  if (!s.read.turn) return "Esperando tu turno";
+  if (s.editing || s.read.transition || s.read.pendingLevel || s.read.setupStack === 0) return checking;
+  if (s.read.control === "check" || (s.cards >= 5 && s.read.amounts.call === 0 && s.decision === "Pasar")) return "Pasar";
+  if (!s.configured || s.doubt !== null || s.cards < 2 || s.prompt) return checking;
+  return s.decision && /^(Retirarse|Pasar|All-in|Igualar all-in|(?:Igualar|Subir a|Apostar) \d+(?:,\d+)?)$/.test(s.decision)
+    ? s.decision : checking;
+}
+
 export class BarUpdates {
   private last = "";
-  private prompt = "";
-  private since = 0;
+  private absentSince?: number;
 
   next(text: string, ms: number) {
-    const prompt = text.startsWith("ApexPoker →") ? text.split(" · Bote ")[0] : "";
-    if (this.prompt !== prompt) {
-      this.prompt = prompt;
-      this.since = ms;
-    }
-    const message = prompt && ms - this.since < 500 ? "Comprobando datos…" : text;
-    if (message === this.last) return;
-    this.last = message;
-    return message;
+    if (text === "Buscando mesa…") {
+      this.absentSince ??= ms;
+      if (ms - this.absentSince <= 2000) {
+        if (!this.last || this.last.startsWith("Esperando")) return;
+        text = checking;
+      }
+    } else this.absentSince = undefined;
+    if (text === this.last) return;
+    this.last = text;
+    return text;
   }
 }
