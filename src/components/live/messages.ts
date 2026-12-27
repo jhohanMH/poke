@@ -44,7 +44,9 @@ interface BarState {
 
 /** La barra deja pasar los toques. Toda corrección se hace al volver a ApexPoker. */
 export function barMessage(s: BarState) {
-  if (!s.read) return "Buscando mesa…";
+  if (!s.read || (!s.configured && !s.read.blinds && s.cards < 2 && s.read.amounts.pot === undefined)) {
+    return "Buscando mesa…";
+  }
   if (s.cards === 0 && s.doubt === null) return s.read.blinds ? "Esperando cartas…" : "Buscando mesa…";
   const inApp = (message: string) => "ApexPoker → " + message;
   if (s.editing) return inApp("Termina de corregir");

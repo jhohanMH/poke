@@ -70,7 +70,11 @@ export class LiveReader {
       this.seats = new TableReader();
       return { slots, table: null };
     }
-    const postflop = slots.slice(2, 5).every((s, i) => readings[i+2].present && (s.card !== null || s.uncertain));
+    // Tres zonas claras de otra app también pueden quedar marcadas como dudosas.
+    // Conservar las marcas para corregirlas, sin iniciar el OCR solo por ellas.
+    const evidence = !setup || slots.slice(0, 5).some(s => s.card !== null && !s.uncertain);
+    const postflop = evidence && slots.slice(2, 5).every((s, i) =>
+      readings[i+2].present && (s.card !== null || s.uncertain));
     return { slots, table: this.seats.read(tiles, postflop, design, setup) };
   }
 

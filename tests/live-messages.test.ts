@@ -53,3 +53,10 @@ test("dos segmentaciones contradictorias o varias copias bajo el umbral siguen r
   mock.mockReturnValueOnce({raw:"4$$.70",value:null,confidence:0});
   expect(retry()).toBeUndefined();
 });
+
+test("las formas dudosas de otra app no anuncian turno ni piden configuración", () => {
+  for (const turn of [true,false]) {
+    expect(barMessage({...active, read:{ ...read, turn }, configured:false,
+      pot:undefined, cards:0, doubt:0})).toBe("Buscando mesa…");
+  }
+});
