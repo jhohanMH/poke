@@ -1,3 +1,4 @@
+import * as blindReader from "@/vision/blinds";
 import { deflateRawSync } from "node:zlib";
 import { parseBlinds } from "@/vision/blinds";
 import { expect, test, vi } from "vitest";
@@ -37,7 +38,10 @@ test("47 recortes válidos para Android, preflop sin OCR y diagnóstico del bot�
 
 test("el puente con RGBA y base64 solo lee importes con tres cartas comunes estables", () => {
   const live = new LiveReader();
-  const encode = (step: number) => sample(step).map(px => Buffer.from(px.data).toString("base64"));
+  const encode = (step: number) => sample(step).map((px, i) => {
+    if (i === 40) for (let j=0; j<px.data.length; j+=4) px.data.set([40,174,111],j);
+    return Buffer.from(px.data).toString("base64");
+  });
   const before = encode(6), after = encode(8);
   const decode = (crops: string[], ms: number) => live.decode({ crops, id: String(ms) });
   for (const ms of [0, 125, 250, 375]) expect(decode(before, ms).table?.rejected).toEqual([]);
@@ -156,7 +160,10 @@ test("la entrega incremental exige un lote inicial y estabiliza recortes idénti
   expect(() => live.decode({ crops, id:"0" })).toThrow("Falta recorte inicial");
   live.decode({crops:sample(8).map(px => Buffer.from(px.data).toString("base64")),id:"0"});
   live.decode({crops,id:"125"});
-  expect(live.decode({crops,id:"250"}).table?.rejected).toContain("call=ilegible");
+  const table = live.decode({crops,id:"250"}).table;
+  expect(table?.turn).toBe(false);
+  expect(table?.rejected).toEqual([]);
+  expect(table?.amounts).toEqual({});
 });
 
 test("el puente descomprime DEFLATE crudo sin cambiar los píxeles ni aceptar tamaños truncados", () => {
@@ -171,4 +178,30 @@ test("el puente descomprime DEFLATE crudo sin cambiar los píxeles ni aceptar ta
   }
   crops[0] = zip(new Uint8Array(px[0].data.length-1));
   expect(() => reader.decode({crops,id:"375"})).toThrow("Tamaño incorrecto");
+});
+
+test("la ciega confirmada sobrevive a una animación de la misma mano, sin reutilizar el stack al cambiar de nivel", () => {
+  const table = new TableReader();
+  const px = sample(6);
+  const level = vi.spyOn(blindReader,"readBlinds").mockReturnValue(parseBlinds("Ciega: 0.02/0.05"));
+  const chips = vi.spyOn(AmountReader.prototype,"readLive").mockReturnValue({value:3.92,confidence:.96,raw:"3.92"});
+  const read = () => table.read(px,false,"auto",true,true);
+  try {
+    expect(read().depth).toBeUndefined();
+    expect(read().depth).toBeUndefined();
+    level.mockReturnValue(null);
+    expect(read().depth).toBeCloseTo(78.4);
+    expect(chips.mock.calls.map(c => c[2])).toEqual(["white","white"]);
+    level.mockReturnValue(parseBlinds("Ciega actual: 100/200(25)"));
+    chips.mockReturnValue({value:6000,confidence:.96,raw:"6,000"});
+    expect(read().depth).toBeUndefined();
+    expect(read().depth).toBeUndefined();
+    expect(read()).toMatchObject({depth:30,blinds:{ante:25,big:200,small:100},amounts:{}});
+    chips.mockReturnValue({value:0,confidence:.96,raw:"0"});
+    read();
+    expect(read()).toMatchObject({setupStack:0,depth:undefined});
+  } finally {
+    chips.mockRestore();
+    level.mockRestore();
+  }
 });

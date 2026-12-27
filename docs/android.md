@@ -12,9 +12,12 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
    la ciega pequeña, la grande y el ante. El ante se muestra como dato del nivel.
    La barra no recibe toques. El recuadro negro en una captura de pantalla
    indica que Android ocultó la barra. Los mensajes que empiezan por «ApexPoker →»
-   piden volver a En vivo. Si falta la ciega grande, escríbela y elige el
-   número de ciegas grandes (BB) que tienes en Torneo o Cash. Una ciega
-   manual prevalece hasta que la borres. Usa «Cambiar» para corregir la tabla.
+   piden volver a En vivo. Si falta la ciega grande, escríbela. En «Mis fichas»
+   introduce el stack sin separador de miles y pulsa la tabla sugerida en
+   Torneo o Cash. Con 3,92 y ciega grande 0,05 salen 78,4 BB y la tabla cash
+   más cercana es 100 BB. También puedes elegir directamente una tabla.
+   La tabla se vuelve a detectar al cambiar de mano. La ciega manual prevalece
+   hasta que la borres. Usa «Cambiar» para corregir la tabla o volver al modo automático.
 3. «Ajustar zonas» guarda los 47 recortes por diseño. Automático distingue
    el anillo habitual de los tres rivales de una mesa de cuatro. Elige «Torneo
    compacto» solo si el globo está al 29 % de la altura en vez del 36 %.
@@ -23,9 +26,11 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
    La franja de acciones distingue los botones activos de la preselección gris.
    Se busca el botón de reparto y se cuentan los asientos ocupados en sentido
    horario desde tu izquierda. Los huecos C/D y F/G corresponden a diseños
-   alternativos. Si hay varios rivales o falta posición, selecciona un rival
-   y corrige los puestos. El análisis es contra un solo rival.
-4. Con el flop visible se leen bote total, pago, stack propio y stacks rivales.
+   alternativos. Cuando se detectan varios rivales después del flop, la barra
+   indica la mano, los rivales visibles y el coste de seguir. El análisis
+   estratégico es contra un solo rival. Para simular ese caso elige uno
+   en «Corregir» e indica las rondas pendientes.
+4. Con el flop visible y en tu turno se leen bote total, pago, stack propio y stacks rivales.
    El globo puede excluir apuestas pendientes y no sustituye a «Total».
    «Indica el bote» y «Indica A pagar» señalan campos distintos. Vuelve a
    ApexPoker, pulsa «Corregir», rellena el dato y pulsa «Aplicar». La flecha de pasar
@@ -36,15 +41,21 @@ con una clave de depuración distinta. Desinstalar una versión previa borra sus
    la mesa y añade BB cuando expresa tamaños en ciegas grandes. «Retirarse»
    significa abandonar esa mano. «Pasar» permite seguir sin poner más fichas.
    Antes del flop, comprueba que la condición de la sugerencia se cumple.
+   «Igualar es all-in» describe el coste de igualar. «Sin veredicto» indica
+   que la app carece de una recomendación para esa situación.
 5. La primera decisión supone que aún no aportaste fichas en esa calle. Ante
    una subida sobre tu apuesta, indica tu aporte en «Mi apuesta previa en esta calle».
    «¿Cómo acabó el flop?» pide indicar las apuestas de esa ronda en ApexPoker.
-   «Corrige carta» señala una carta en la baraja. El lector no reconstruye por sí solo
-   una secuencia de varias resubidas.
+   El lector puede reconocer que ambos pasaron o que pagaste una apuesta
+   si dos lecturas por ronda confirman los importes y cuadran los dos stacks,
+   el bote y las posiciones. Si faltan datos o hay varias resubidas, hay que
+   completar la secuencia a mano. «Corrige carta» señala una carta en la baraja.
 6. Si falla un recorte o se retrasa el WebView, la barra indica «Reintentando…».
    Si Android termina la proyección, vuelve a ApexPoker y concede un nuevo
    permiso. «Copiar registro» copia las últimas 500 líneas locales de diagnóstico,
-   sin imágenes ni cartas. Incluye los cambios del mensaje de la barra.
+   sin imágenes ni cartas. Incluye cambios de configuración, la tabla que
+   se carga y los mensajes de la barra. «Comprobando datos…» sustituye
+   la jugada anterior mientras se confirma si hace falta una corrección.
    Cada importe rechazado incluye el motivo, la caja
    x,y,ancho,alto en coordenadas de referencia y el texto OCR (∅ si no hay glifos).
    «Detener» y «Salir» cancelan los reintentos.

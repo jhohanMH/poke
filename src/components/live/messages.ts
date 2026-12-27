@@ -33,6 +33,8 @@ export function correction(block: string | null, data: Data) {
 interface BarState {
   read: LiveTable | null;
   configured: boolean;
+  loading?: boolean;
+  manual?: boolean;
   blind?: number;
   pot?: number;
   cards: number;
@@ -51,10 +53,36 @@ export function barMessage(s: BarState) {
   const inApp = (message: string) => "ApexPoker → " + message;
   if (s.editing) return inApp("Termina de corregir");
   if (!s.read.turn) return "Esperando tu turno";
-  if (!s.configured) return inApp(s.blind ? "Elige tus BB" : "Indica la ciega grande");
+  if (s.read.transition) return "Leyendo cartas…";
+  if (s.read.setupStack === 0) return "Sin fichas para apostar";
+  if (!s.configured) {
+    if (s.read.control === "check") return "Puedes pasar gratis";
+    if (s.loading || (!s.manual && s.read.depth)) return "Cargando tabla…";
+    return inApp(s.blind ? "Indica tus fichas" : "Indica la ciega grande");
+  }
   if (s.doubt !== null) return inApp("Corrige carta " + (s.doubt + 1));
   if (s.cards < 2) return "Leyendo tus cartas…";
   const text = s.prompt ? inApp(s.prompt) : s.decision ?? "Calculando…";
   const withPot = text + " · Bote " + s.pot;
   return s.pot !== undefined && withPot.length <= 46 ? withPot : text;
+}
+
+/** No conservar el último consejo mientras se comprueba una corrección.
+ * El reloj avanza con los lotes del servicio, incluso sin repintado del WebView. */
+export class BarUpdates {
+  private last = "";
+  private prompt = "";
+  private since = 0;
+
+  next(text: string, ms: number) {
+    const prompt = text.startsWith("ApexPoker →") ? text.split(" · Bote ")[0] : "";
+    if (this.prompt !== prompt) {
+      this.prompt = prompt;
+      this.since = ms;
+    }
+    const message = prompt && ms - this.since < 500 ? "Comprobando datos…" : text;
+    if (message === this.last) return;
+    this.last = message;
+    return message;
+  }
 }

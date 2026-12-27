@@ -18,10 +18,10 @@ export interface AmountGlyph {
 }
 
 /** Caracteres de izquierda a derecha; [] si no hay texto. */
-export function splitAmount(px: Pixels, tile: Tile, colour: TextColour, offset = 0): AmountGlyph[] {
+export function splitAmount(px: Pixels, tile: Tile, colour: TextColour, offset = 0, brightness = 0): AmountGlyph[] {
   // El suavizado de los bordes varía entre la captura RGBA y el vídeo.
-  ink.threshold(px, tile, offset === 0 ? IS_TEXT[colour] : colour === "yellow"
-    ? (r,g,b) => r > 150 && g > 135 && b < .55*g + offset
+  ink.threshold(px, tile, offset === 0 && brightness === 0 ? IS_TEXT[colour] : colour === "yellow"
+    ? (r,g,b) => r > 150 + brightness && g > 135 + brightness && b < .55*g + offset
     : (r,g,b) => Math.min(r,g,b) > (colour === "button" ? 208 : 150) + offset);
   const blobs = ink.blobs(8);
   // Un carácter cortado por el borde cambiaría el importe (116.16K por 116.16): mejor no leer.
@@ -62,7 +62,7 @@ const UNKNOWN: AmountReading = { value: null, confidence: 0 };
 
 /** Pasar tiene una flecha blanca. Exigir los dos trazos y su posición evita
  * confundir texto ausente o recortado con una acción gratuita. */
-function checkArrow(px: Pixels, tile: Tile): number {
+export function checkArrow(px: Pixels, tile: Tile): number {
   ink.threshold(px, tile, IS_TEXT.button);
   const blobs = ink.blobs(8);
   if (blobs.length !== 1) return 0;
@@ -97,11 +97,16 @@ export class AmountReader {
     const original = this.readScored(px, tile, colour);
     if (original.value === null || !original.raw || original.raw === ">" || original.confidence >= minimum) return original;
     const variants = [-16, 16].map(offset => this.readScored(px, tile, colour, offset));
+    // La luminancia de los bordes del Total cambia con el fieltro y la compresión.
+    // Separarla de la saturación sin cambiar el texto ni el mínimo por carácter.
+    if (colour === "yellow") {
+      for (const delta of [-16, 16]) variants.push(this.readScored(px, tile, colour, 0, delta));
+    }
     if (variants.some(v => v.value !== null && v.raw !== original.raw)) return original;
     return variants.find(v => v.value === original.value && v.raw === original.raw && v.confidence >= minimum) ?? original;
   }
 
-  readScored(px: Pixels, tile: Tile, colour: TextColour, offset = 0): AmountReading {
+  readScored(px: Pixels, tile: Tile, colour: TextColour, offset = 0, brightness = 0): AmountReading {
     if (colour === "button" && offset === 0) {
       const confidence = checkArrow(px, tile);
       if (confidence > 0) return { value: 0, confidence, raw: ">" };
@@ -109,7 +114,7 @@ export class AmountReader {
     let text = "";
     let confidence = 1;
     let invalid = false;
-    for (const { glyph, mark } of splitAmount(px, tile, colour, offset)) {
+    for (const { glyph, mark } of splitAmount(px, tile, colour, offset, brightness)) {
       if (mark) {
         text += mark;
         continue;

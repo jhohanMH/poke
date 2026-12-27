@@ -1,6 +1,7 @@
 import { positionAt } from "@/gto/preflop-video";
 import { SLOTS } from "@/shared/cards";
-import { AmountReader, type AmountReading, type TextColour } from "./amount-reader";
+import type { Move } from "@/strategy/betting";
+import { AmountReader, checkArrow, type AmountReading, type TextColour } from "./amount-reader";
 import { CARD_TILE, type Pixels, type Roi } from "./atlas";
 import { readBlinds, type Blinds } from "./blinds";
 import { SURE } from "./hand-tracker";
@@ -61,16 +62,27 @@ export function defaultZones(design: Design) {
   return zones;
 }
 
-/** Excluye la preselección gris. Los controles activos tienen disco rojo o verde. */
+/** Excluye la preselección gris. Retirarse puede quedar rojo por sí solo. Exigir el control derecho verde o dorado. */
 export function myTurn(px: Pixels) {
   let active = 0;
   for (let i=0; i<px.data.length; i+=16) {
     const [r,g,b] = [px.data[i],px.data[i+1],px.data[i+2]];
-    // El avatar del héroe puede ser rojo y sigue visible fuera de turno.
+
     const x = (i / 4 % px.width) / px.width;
-    if ((x < .28 && r>145 && r>2*g && r>1.8*b) || (x > .72 && g>140 && g>1.6*r && g>1.2*b)) active++;
+    if (x > .72 && ((g>140 && g>1.6*r && g>1.2*b) || (r>200 && g>115 && g<235 && b<90))) active++;
   }
   return active > px.width * px.height / 4 * .045;
+}
+
+/** La flecha y el botón dorado se distinguen sin leer números preflop. */
+export function actionControl(px: Pixels): LiveTable["control"] {
+  let gold = 0;
+  for (let i=0; i<px.data.length; i+=16) {
+    const [r,g,b] = [px.data[i],px.data[i+1],px.data[i+2]];
+    if (r>200 && g>115 && g<235 && b<90) gold++;
+  }
+  if (gold > px.width * px.height / 8) return "allin";
+  if (checkArrow(px, {x:0,y:0,width:px.width,height:px.height}) >= SURE) return "check";
 }
 
 export function accepted(field: Field, { value, confidence }: AmountReading) {
@@ -101,7 +113,14 @@ export interface LiveTable {
   turn?: boolean;
   four?: boolean;
   depth?: number;
+  setupStack?: number;
   bubble?: number;
+  multiway?: boolean;
+  closings?: Partial<Record<number, Move[]>>;
+  repeat?: boolean;
+  needsPut?: boolean;
+  control?: "check" | "allin";
+  transition?: boolean;
 }
 
 export class TableReader {
@@ -110,8 +129,9 @@ export class TableReader {
 
   private lastBlinds = "";
   private lastStack?: number;
+  private level?: Blinds;
 
-  read(px: Pixels[], postflop: boolean, design: Design = "auto", setup = false): LiveTable {
+  read(px: Pixels[], postflop: boolean, design: Design = "auto", setup = false, activeOnly = false): LiveTable {
     const rest = px.slice(SLOTS.length + 3);
     const n = RIVALS.length;
     const plates = rest.slice(0, n);
@@ -150,16 +170,29 @@ export class TableReader {
     const blinds = readBlinds(px[39]);
     const confirmed = blinds && this.lastBlinds === JSON.stringify(blinds) ? blinds : undefined;
     this.lastBlinds = JSON.stringify(blinds);
+    // TableReader se renueva con cada mano. Una animación puede ocultar las
+    // ciegas justo cuando el stack se estabiliza. No mezclar dos niveles.
+    if (confirmed) {
+      if (JSON.stringify(this.level) !== this.lastBlinds) this.lastStack = undefined;
+      this.level = confirmed;
+    }
+    if (!blinds && !postflop && !setup) this.level = undefined;
+    const level = blinds && !confirmed ? undefined : this.level;
+    const turn = myTurn(px[40]);
+    const prices = postflop && (!activeOnly || turn);
     let depth: number | undefined;
-    // La profundidad se mide una vez para elegir la tabla. Sin bote ni pago preflop.
-    if (postflop || (setup && confirmed)) {
+    let setupStack: number | undefined;
+    if (prices || (setup && level)) {
       const chips = read("stack", 9, "white");
-      if (confirmed && chips && chips === this.lastStack) depth = chips/confirmed.big;
+      if (level && chips !== undefined && chips === this.lastStack) {
+        setupStack = chips;
+        if (chips > 0) depth = chips/level.big;
+      }
       this.lastStack = chips;
-      if (!postflop) delete amounts.stack;
+      if (!prices) delete amounts.stack;
     } else this.lastStack = undefined;
     let bubble: number | undefined;
-    if (postflop) {
+    if (prices) {
       read("pot", 7, "yellow");
       read("call", 8, "button");
       // El globo excluye las apuestas aún en mesa. No puede sustituir al total.
@@ -170,7 +203,8 @@ export class TableReader {
         read(RIVALS[i], index, "white");
       });
     }
+    const control = turn && !postflop ? actionControl(px[8]) : undefined;
     return { ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
-      blinds:confirmed, turn:myTurn(px[40]), four, depth, bubble };
+      blinds:activeOnly ? level : confirmed, turn, control, four, depth, setupStack, bubble };
   }
 }

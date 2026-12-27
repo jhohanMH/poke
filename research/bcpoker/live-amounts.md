@@ -10,11 +10,11 @@ coinciden con la flecha de pasar. No mide una probabilidad de acierto.
 
 | Muestra | Aciertos | Rechazos | Errores |
 |---|---:|---:|---:|
-| Vídeo 1, 46 instantes | 101 | 6 | 0 |
+| Vídeo 1, 46 instantes | 106 | 1 | 0 |
 | Vídeo 2, 18 instantes | 37 | 0 | 0 |
-| Total | 138 | 6 | 0 |
+| Total | 143 | 1 | 0 |
 | Subconjunto de desarrollo | 65 | 1 | 0 |
-| Subconjunto reservado | 73 | 5 | 0 |
+| Subconjunto posterior | 78 | 0 | 0 |
 
 La prueba aislada incluye las 66 etiquetas históricas de bote y stack propio
 de `evidence/recordings.json`, incluso antes del flop. Se añadieron 78 etiquetas
@@ -24,21 +24,26 @@ aparecía la flecha de pasar. Los 11 pagos incluyen seis flechas y cinco importe
 positivos. El importe de un stack abreviado es el valor mostrado, con el redondeo
 de la mesa. Varios instantes repiten la misma cifra.
 
-La app solo activa el lector a partir del flop. Para aislar ese subconjunto
+En vivo se leen los importes en el turno propio a partir del flop. Para configurar
+la mesa se pueden leer antes las ciegas y el stack propio. Para aislar ese subconjunto
 se cuentan los tiempos desde la primera anotación con al menos tres cartas
 comunes hasta el final de la mano. Los tiempos sin mano anotada quedan fuera.
 
 | Campo postflop | Aciertos | Rechazos | Errores |
 |---|---:|---:|---:|
-| Bote | 16 | 2 | 0 |
+| Bote | 18 | 0 | 0 |
 | A pagar | 11 | 0 | 0 |
 | Stack propio | 4 | 0 | 0 |
-| Stacks rivales | 66 | 1 | 0 |
-| Total | 97 | 3 | 0 |
+| Stacks rivales | 67 | 0 | 0 |
+| Total | 100 | 0 | 0 |
 
-Los seis rechazos pertenecen al primer vídeo. El bote fue ilegible a los 280 s
-y quedó bajo el umbral a los 600, 625, 640 y 740 s. El stack E quedó en 89,82 %
-a los 543 s. De ellos, los de 543, 625 y 640 s son postflop.
+El rechazo corresponde al bote a los 280 s del primer vídeo. Un aviso de
+all-in oscurece el total. El lector prueba distintos umbrales de luminosidad
+y saturación del amarillo cuando hay un importe válido por debajo del mínimo.
+La variante debe leer el mismo texto, superar o alcanzar el 90 % y no haber
+otra lectura válida en conflicto. Se revisaron los casos de 600, 625 y 640 s
+durante el ajuste. Los resultados son una regresión sobre vídeos conocidos,
+sin estimar la precisión en manos nuevas.
 
 ## Demo incluida en Git
 
@@ -47,11 +52,11 @@ sin el reparto apilado. Son los mismos 55 importes en cada codificación.
 
 | Archivo | Aciertos | Rechazos | Errores |
 |---|---:|---:|---:|
-| public/demo/demo.mp4 | 52 | 3 | 0 |
-| public/demo/demo.webm | 37 | 18 | 0 |
+| public/demo/demo.mp4 | 53 | 2 | 0 |
+| public/demo/demo.webm | 38 | 17 | 0 |
 
-En WebM se rechazaron los 14 botes y cuatro stacks propios. En MP4 se rechazaron
-tres botes, incluido el cero tras el reparto de premios. La demo no dibuja un
+En WebM se rechazaron los 14 botes y tres stacks propios. En MP4 se rechazaron
+dos botes, incluido el cero tras el reparto de premios. La demo no dibuja un
 botón de pago. En ambas versiones se comprueba que su ausencia no produce un
 valor, sin contarla como importe anotado.
 

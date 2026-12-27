@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { barMessage, correction, order } from "@/components/live/messages";
+import { BarUpdates, barMessage, correction, order } from "@/components/live/messages";
 import { liveMoney, resolveTable } from "@/components/live/money";
 import { AmountReader } from "@/vision/amount-reader";
 import { accepted, type LiveTable } from "@/vision/live-table";
@@ -23,7 +23,7 @@ test("ni el lobby ni una preselección inactiva deben pedir ciegas ni mostrar la
   expect(barMessage({...active,cards:0,configured:false})).toBe("Buscando mesa…");
   expect(barMessage({...active,configured:false,read:{...read,turn:false}})).toBe("Esperando tu turno");
   expect(barMessage({...active,configured:false})).toBe("ApexPoker → Indica la ciega grande");
-  expect(barMessage({...active,configured:false,blind:200})).toBe("ApexPoker → Elige tus BB");
+  expect(barMessage({...active,configured:false,blind:200})).toBe("ApexPoker → Indica tus fichas");
   expect(barMessage({...active,doubt:3})).toBe("ApexPoker → Corrige carta 4");
 });
 
@@ -59,4 +59,28 @@ test("las formas dudosas de otra app no anuncian turno ni piden configuración",
     expect(barMessage({...active, read:{ ...read, turn }, configured:false,
       pot:undefined, cards:0, doubt:0})).toBe("Buscando mesa…");
   }
+});
+
+test("un fotograma incompleto retira la jugada sin pedir un ajuste fugaz", () => {
+  const bar = new BarUpdates();
+  const prompt = "ApexPoker → Indica el bote";
+  expect(bar.next("Igualar 0.52", 0)).toBe("Igualar 0.52");
+  expect(bar.next(prompt, 125)).toBe("Comprobando datos…");
+  expect(bar.next("Esperando tu turno", 250)).toBe("Esperando tu turno");
+  expect(bar.next(prompt, 500)).toBe("Comprobando datos…");
+  expect(bar.next(prompt, 875)).toBeUndefined();
+  expect(bar.next(prompt, 1000)).toBe(prompt);
+});
+
+test("0,25 con 89,81 % exige una segmentación independiente del mismo texto sobre el mínimo", () => {
+  const reader = new AmountReader({});
+  const px = {width:1,height:1,x:0,y:0,data:new Uint8Array(4)};
+  const low = {raw:"0.25",value:.25,confidence:.8981};
+  const mock = vi.spyOn(reader,"readScored").mockReturnValue(low);
+  const result = () => accepted("pot",reader.readLive(px,px,"yellow",SURE));
+  expect(result()).toBeUndefined();
+  mock.mockImplementation((_p,_t,_c,_o,brightness) => brightness === 16 ? {...low,confidence:.92} : low);
+  expect(result()).toBe(.25);
+  mock.mockReturnValueOnce(low).mockReturnValueOnce({raw:"0.26",value:.26,confidence:.95});
+  expect(result()).toBeUndefined();
 });

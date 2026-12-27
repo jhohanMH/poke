@@ -166,7 +166,10 @@ class CapturePlugin : Plugin() {
 
     @PluginMethod fun update(call: PluginCall) {
         main.post {
-            CaptureService.active?.update(call.getString("text"), call.getArray("zones")?.toString())
+            call.getString("config")?.let { log("Configuración $it") }
+            if (call.hasOption("text") || call.hasOption("zones")) {
+                CaptureService.active?.update(call.getString("text"), call.getArray("zones")?.toString())
+            }
             call.resolve()
         }
     }

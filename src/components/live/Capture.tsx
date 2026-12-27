@@ -1,13 +1,15 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { inflateSync } from "fflate";
 import { flushSync } from "react-dom";
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Card } from "@/shared/cards";
 import { CARD_TILE, type Pixels, type Roi } from "@/vision/atlas";
 import { CardReader, type CardReading } from "@/vision/card-reader";
 import { HandTracker, doubtful, SURE } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 import { defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
+import { BarUpdates } from "./messages";
+import { LiveHistory } from "./history";
 import { Stabilizer } from "@/vision/stabilizer";
 
 type NativeZone = Roi & { w: number; h: number };
@@ -24,7 +26,7 @@ const native = registerPlugin<{
   rejected(options: { detail: string }): Promise<void>;
   copyLog(): Promise<void>;
   shouldResume(): Promise<{ resume: boolean }>;
-  update(options: { text?: string; zones?: NativeZone[] }): Promise<void>;
+  update(options: { text?: string; zones?: NativeZone[]; config?: string }): Promise<void>;
   addListener(event: "state", cb: (event: { status: ServiceState }) => void): Promise<PluginListenerHandle>;
 }>("Capture");
 
@@ -39,6 +41,8 @@ export class LiveReader {
   private reader = new CardReader(BCPOKER_MOBILE.cards);
   private stable = new Stabilizer(7);
   private tracker = new HandTracker();
+  private history = new LiveHistory();
+  private pendingSince?: number;
   private board = false;
   private hero = false;
 
@@ -64,10 +68,16 @@ export class LiveReader {
       return { width: w, height: h, data };
     });
     this.previous = tiles;
+    return this.observe(tiles, Number(id), design, setup);
+  }
+
+  observe(tiles: Pixels[], ms: number, design: Design = "auto", setup = false) {
     const readings = tiles.slice(0, 7).map(px => this.reader.read(px, tile));
-    const slots = this.push(readings, Number(id));
+    const slots = this.push(readings, ms);
     if (!slots) {
       this.seats = new TableReader();
+      this.history = new LiveHistory();
+      this.pendingSince = undefined;
       return { slots, table: null };
     }
     // Tres zonas claras de otra app también pueden quedar marcadas como dudosas.
@@ -75,7 +85,15 @@ export class LiveReader {
     const evidence = !setup || slots.slice(0, 5).some(s => s.card !== null && !s.uncertain);
     const postflop = evidence && slots.slice(2, 5).every((s, i) =>
       readings[i+2].present && (s.card !== null || s.uncertain));
-    return { slots, table: this.seats.read(tiles, postflop, design, setup) };
+    const table = this.seats.read(tiles, postflop, design, setup && readings.slice(0, 2).every(r => r.present), true);
+    // Al aparecer otra carta, retirar la decisión anterior desde el primer fotograma.
+    const count = slots.findIndex(s => s.uncertain || s.card === null);
+    const ready = count < 0 ? slots.length : count;
+    const unsettled = readings.some((r,i) => i >= ready && r.present);
+    this.pendingSince = unsettled ? this.pendingSince ?? ms : undefined;
+    table.transition = this.pendingSince !== undefined && ms - this.pendingSince < 2500;
+    this.history.observe(table, unsettled ? 0 : ready);
+    return { slots, table };
   }
 
   push(readings: CardReading[], ms: number) {
@@ -133,7 +151,7 @@ function savedZones(design: Design) {
   return defaults;
 }
 
-export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean) {
+export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string) {
   const [design, setDesign] = useState<Design>(() => typeof window === "undefined" ? "auto" : savedDesign());
   const [zones, setZones] = useState(() => savedZones(design));
   const decode = useEffectEvent((reader: LiveReader, frame: Frame) => {
@@ -218,8 +236,17 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
   }, [start]);
 
   useEffect(() => {
-    if (status === "live") void native.update({ text });
-  }, [text, status]);
+    if (status === "live") void native.update({ config });
+  }, [config, status]);
+  const bar = useRef(new BarUpdates());
+  useEffect(() => {
+    if (status !== "live") {
+      bar.current = new BarUpdates();
+      return;
+    }
+    const message = bar.current.next(text, performance.now());
+    if (message) void native.update({ text:message });
+  });
   useEffect(() => {
     if (status === "live") void native.update({ zones: sized(zones) });
   }, [zones, status]);
