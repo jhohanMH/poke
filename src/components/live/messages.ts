@@ -33,6 +33,7 @@ export function correction(block: string | null, data: Data) {
 interface BarState {
   read: LiveTable | null;
   configured: boolean;
+  calculating?: boolean;
   loading?: boolean;
   manual?: boolean;
   blind?: number;
@@ -63,7 +64,9 @@ export function barMessage(s: BarState) {
   if (!s.cards && s.doubt === null) return "Esperando cartas…";
   if (!s.read.turn) return "Esperando tu turno";
   if (s.editing || s.read.transition || s.read.pendingLevel || s.read.setupStack === 0) return checking;
-  if (s.read.control === "check" || (s.cards >= 5 && s.read.amounts.call === 0 && s.decision === "Pasar")) return "Pasar";
+  // Una flecha solo confirma una opción. No es una respuesta del motor.
+  if (s.read.control === "check" ||
+      (s.cards >= 5 && s.read.amounts.call === 0 && !s.decision && !s.calculating)) return "Pasar disponible";
   if (!s.configured || s.doubt !== null || s.cards < 2 || s.prompt) return checking;
   return s.decision && /^(Retirarse|Pasar|All-in|Igualar all-in|(?:Igualar|Subir a|Apostar) \d+(?:,\d+)?)$/.test(s.decision)
     ? s.decision : checking;
@@ -72,8 +75,13 @@ export function barMessage(s: BarState) {
 export class BarUpdates {
   private last = "";
   private absentSince?: number;
+  private checkingSince?: number;
 
   next(text: string, ms: number) {
+    if (text === checking) {
+      this.checkingSince ??= ms;
+      if (ms - this.checkingSince >= 1500) text = "Sin consejo · Decide tú";
+    } else this.checkingSince = undefined;
     if (text === "Buscando mesa…") {
       this.absentSince ??= ms;
       if (ms - this.absentSince <= 2000) {

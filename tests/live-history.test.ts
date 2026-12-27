@@ -87,7 +87,7 @@ test("3,92 a 0,05 selecciona la tabla cash y la barra distingue carga, paso y ce
   expect(nearest("cash",read.depth!).id).toBe("cash-100");
   const s = { read, cards:2, blind:.05, configured:false, editing:false, doubt:null, prompt:null, decision:null };
   expect(barMessage(s)).toBe("Comprobando…");
-  expect(barMessage({...s,read:cash({control:"check"})})).toBe("Pasar");
+  expect(barMessage({...s,read:cash({control:"check"})})).toBe("Pasar disponible");
   expect(barMessage({...s,read:cash({setupStack:0})})).toBe("Comprobando…");
   expect(barMessage({...s,configured:true,read:cash({transition:true}),decision:"Retirarse"})).toBe("Comprobando…");
 });

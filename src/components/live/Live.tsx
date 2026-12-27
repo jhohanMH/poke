@@ -343,23 +343,23 @@ export function Live({ onClose }: { onClose: () => void }) {
     : !adding ? fix
     : me < 0 && !advice ? "Indica tu posición"
     : cards.length === 2 && !advice ? "Revisa posiciones" : null;
-  const decision = !adding && data.amounts.call === 0 && !main ? "Pasar"
-    : group ? (summary && data.amounts.call === 0 ? "Pasar" : null)
+  const decision = group ? null
     : adding ? advice?.text ?? null
     : error?.key === key || !answer || !main || answer.data.rarest < ASSUMPTIONS.unknown ? null
     : chipOrder(main.move,data.amounts.blind,data.amounts.call);
   const overlay = barMessage({
     read, configured: !!table, loading: !!loading, manual, blind:data.amounts.blind, pot:data.amounts.pot,
     cards:cards.length, doubt, editing:!!edit, prompt, decision,
+    calculating: !!key && !answer && error?.key !== key,
   });
-  const waitReason = overlay !== checking || !read ? "" :
+  const waitReason = !read || !read.turn || (overlay !== checking && overlay !== "Pasar disponible") ? "" :
     edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
     read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
     cards.length < 2 ? "cartas" : !table ? (loading ? "cargando" : "sin tabla") :
     read.repeat && adding ? "segunda acción" :
     requestKey && custom?.key !== requestKey ? "calculando apertura" :
     error?.key === key && key ? "error de cálculo" : prompt ?? (group ? "varios rivales" :
-    !answer ? "sin respuesta" : !main ? "sin plan" : "decisión sin confirmar");
+    !answer ? (key ? "calculando" : "sin respuesta") : !main ? "sin plan" : "decisión sin confirmar");
   const trace = waitReason && read ? [
     "espera=" + waitReason, "cartas=" + cards.length, "posición=" + (data.me ?? "?"),
     "rivales=" + read.holding.join(""), "pago=" + (read.control ?? data.amounts.call ?? "?"),

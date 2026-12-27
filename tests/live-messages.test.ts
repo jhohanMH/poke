@@ -113,3 +113,23 @@ test("un dígito contradictorio impide recuperar los millares", () => {
     .mockReturnValueOnce({...base,raw:"1,140",value:1140});
   expect(reader.readLive(tile,tile,"white",SURE,true).value).toBeNull();
 });
+
+test("una espera larga avisa, acepta una decisión posterior y reinicia en el turno siguiente", () => {
+  const bar = new BarUpdates();
+  expect(bar.next("Comprobando…",0)).toBe("Comprobando…");
+  expect(bar.next("Comprobando…",1499)).toBeUndefined();
+  expect(bar.next("Comprobando…",1500)).toBe("Sin consejo · Decide tú");
+  expect(bar.next("Comprobando…",14224)).toBeUndefined();
+  expect(bar.next("Igualar 800",14300)).toBe("Igualar 800");
+  expect(bar.next("Esperando tu turno",14400)).toBe("Esperando tu turno");
+  expect(bar.next("Comprobando…",15000)).toBe("Comprobando…");
+});
+
+test("pasar gratis no implica que el motor recomiende pasar", () => {
+  const s = {...active,read:{...read,amounts:{call:0}},decision:null};
+  expect(barMessage(s)).toBe("Pasar disponible");
+  expect(barMessage({...s,calculating:true})).toBe("Comprobando…");
+  expect(barMessage({...s,decision:"Apostar 800"})).toBe("Apostar 800");
+  expect(barMessage({...s,decision:"Pasar"})).toBe("Pasar");
+  expect(barMessage({...s,read:{...read,amounts:{call:800}}})).toBe("Comprobando…");
+});
