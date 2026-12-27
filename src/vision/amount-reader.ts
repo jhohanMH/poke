@@ -93,8 +93,19 @@ export class AmountReader {
   }
 
   /** Repetir la segmentación de un número dudoso. Nunca sumar confianza por repetición. */
-  readLive(px: Pixels, tile: Tile, colour: TextColour, minimum: number): AmountReading {
+  readLive(px: Pixels, tile: Tile, colour: TextColour, minimum: number, tournamentStack = false): AmountReading {
     const original = this.readScored(px, tile, colour);
+    // La cola de la coma puede desaparecer al segmentar fichas enteras.
+    // Exigir otra segmentación fiable y los mismos dígitos, nunca sumar fotogramas.
+    if (tournamentStack && colour === "white" && original.confidence >= minimum &&
+        original.raw && /^[1-9]\d{0,2}\.\d{3}$/.test(original.raw)) {
+      const grouped = original.raw.replace(".", ",");
+      const variants = [-16,16].map(offset => this.readScored(px,tile,colour,offset));
+      const agrees = (v: AmountReading) => v.raw === grouped || v.raw === original.raw;
+      if (variants.some(v => v.raw && !agrees(v)) ||
+          !variants.some(v => agrees(v) && v.confidence >= minimum)) return original;
+      return { ...original, value:parseAmount(grouped) };
+    }
     if (original.value === null || !original.raw || original.raw === ">" || original.confidence >= minimum) return original;
     const variants = [-16, 16].map(offset => this.readScored(px, tile, colour, offset));
     // La luminancia de los bordes del Total cambia con el fieltro y la compresión.
@@ -126,6 +137,7 @@ export class AmountReader {
       text += m.label || "?";
     }
     const value = parseAmount(text);
-    return invalid || value === null || !Number.isFinite(value) ? { ...UNKNOWN, raw: text } : { value, confidence, raw: text };
+    if (invalid || !text || (value !== null && !Number.isFinite(value))) return { ...UNKNOWN, raw: text };
+    return { value, confidence, raw: text };
   }
 }

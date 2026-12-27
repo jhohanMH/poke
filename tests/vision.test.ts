@@ -236,3 +236,9 @@ describe("confianza de cada carta", () => {
 it("solo acepta la proporción comprobada", () => {
   expect([matchesProfile(1080, 2340), matchesProfile(540, 1170), matchesProfile(1920, 1080), matchesProfile(1080, 2400)]).toEqual([true, true, false, false]);
 });
+
+it.each(["1.150","1.140"])("recupera %s solo como fichas de torneo con doble segmentación", stack => {
+  const px = scene({stack});
+  expect(amounts.readLive(px,TILES.stack,"white",.9).value).toBeNull();
+  expect(amounts.readLive(px,TILES.stack,"white",.9,true)).toMatchObject({raw:stack,value:Number(stack.replace(".",""))});
+});

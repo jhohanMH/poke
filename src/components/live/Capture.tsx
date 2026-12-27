@@ -10,7 +10,7 @@ import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 import { TableIdentity } from "@/vision/table-id";
 import { readBlinds } from "@/vision/blinds";
 import { compactTiles, compactIndex, defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
-import { BarUpdates } from "./messages";
+import { BarUpdates, RejectionLog } from "./messages";
 import { LiveHistory } from "./history";
 import { Stabilizer } from "@/vision/stabilizer";
 
@@ -186,6 +186,7 @@ function savedZones(design: Design) {
 export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string) {
   const [design, setDesign] = useState<Design>(() => typeof window === "undefined" ? "auto" : savedDesign());
   const [zones, setZones] = useState(() => savedZones(design));
+  const rejections = useRef(new RejectionLog());
   const decode = useEffectEvent((reader: LiveReader, frame: Frame) => {
     const result = reader.decode(frame, design, setup);
     const details = result.table?.failures?.map(({index, reason, raw}) => {
@@ -193,7 +194,8 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
       const box = [z.x*1080,z.y*2340,z.width*1080,z.height*2340].map(Math.round).join(",");
       return reason + " xywh1080=" + box + " bruto=" + raw;
     });
-    if (details?.length) void native.rejected({ detail: details.join("|") });
+    const lines = rejections.current.update(details ?? [], performance.now());
+    if (lines.length) void native.rejected({ detail: lines.join("|") });
     return result;
   });
   const [status, setStatus] = useState<"web" | "starting" | "live" | "retry" | "stopped">(

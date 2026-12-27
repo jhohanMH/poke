@@ -23,7 +23,7 @@ import type { Blinds } from "@/vision/blinds";
 import type { LiveTable } from "@/vision/live-table";
 import { Amounts } from "./Amounts";
 import { liveMoney, resolveTable, type Corrections } from "./money";
-import { barMessage, chipOrder, correction, order } from "./messages";
+import { barMessage, checking, chipOrder, correction, order } from "./messages";
 import { CardPad } from "./CardPad";
 
 /** Cartas que hay en la mesa al terminar cada paso. */
@@ -352,11 +352,26 @@ export function Live({ onClose }: { onClose: () => void }) {
     read, configured: !!table, loading: !!loading, manual, blind:data.amounts.blind, pot:data.amounts.pot,
     cards:cards.length, doubt, editing:!!edit, prompt, decision,
   });
+  const waitReason = overlay !== checking || !read ? "" :
+    edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
+    read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
+    cards.length < 2 ? "cartas" : !table ? (loading ? "cargando" : "sin tabla") :
+    read.repeat && adding ? "segunda acción" :
+    requestKey && custom?.key !== requestKey ? "calculando apertura" :
+    error?.key === key && key ? "error de cálculo" : prompt ?? (group ? "varios rivales" :
+    !answer ? "sin respuesta" : !main ? "sin plan" : "decisión sin confirmar");
+  const trace = waitReason && read ? [
+    "espera=" + waitReason, "cartas=" + cards.length, "posición=" + (data.me ?? "?"),
+    "rivales=" + read.holding.join(""), "pago=" + (read.control ?? data.amounts.call ?? "?"),
+    "bote=" + (data.amounts.pot ?? "?"), "fichas=" + (data.amounts.stack ?? read.setupStack ?? "?"),
+    "apuestas=" + JSON.stringify(read.bets ?? {}),
+  ].join(" ") : "";
   const config = [
     manual ? "manual" : "auto", "BB=" + (data.amounts.blind ?? "pendiente"),
     table ? "tabla=" + table.id : loading ? "cargando=" + loading :
       error ? "error al cargar" : "stack=" + (read?.setupStack ?? "pendiente"),
-  ].join(" ");
+    trace,
+  ].filter(Boolean).join(" ");
   const { controls, gate } = useCapture(receive, overlay, () => setRead(null), !table && !manual, config);
   const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (

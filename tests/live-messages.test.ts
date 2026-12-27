@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { BarUpdates, barMessage, chipOrder, correction, order } from "@/components/live/messages";
+import { BarUpdates, RejectionLog, barMessage, chipOrder, correction, order } from "@/components/live/messages";
 import { liveMoney, resolveTable } from "@/components/live/money";
 import { AmountReader } from "@/vision/amount-reader";
 import { accepted, type LiveTable } from "@/vision/live-table";
@@ -92,4 +92,24 @@ test("0,25 con 89,81 % exige una segmentación independiente del mismo texto sob
   expect(result()).toBe(.25);
   mock.mockReturnValueOnce(low).mockReturnValueOnce({raw:"0.26",value:.26,confidence:.95});
   expect(result()).toBeUndefined();
+});
+
+test("el registro agrupa por zona, conserva cambios y cuenta repeticiones", () => {
+  const log = new RejectionLog();
+  const e = "E=ilegible xywh1080=460,511,160,48 bruto=1.150";
+  expect(log.update([e],0)).toEqual([e]);
+  for (let i=1;i<40;i++) expect(log.update([e],125*i)).toEqual([]);
+  expect(log.update([e],5000)).toEqual([e+" repeticiones=39",e]);
+  expect(log.update([e,"call=ilegible"],5125)).toEqual(["call=ilegible"]);
+  expect(log.update([],5250)).toEqual([e+" repeticiones=1"]);
+  expect(log.update([e],5375)).toEqual([e]);
+});
+
+test("un dígito contradictorio impide recuperar los millares", () => {
+  const reader = new AmountReader({});
+  const tile = {width:1,height:1,x:0,y:0,data:new Uint8Array(4)};
+  const base = {raw:"1.150",value:null,confidence:.96};
+  vi.spyOn(reader,"readScored").mockReturnValueOnce(base).mockReturnValueOnce(base)
+    .mockReturnValueOnce({...base,raw:"1,140",value:1140});
+  expect(reader.readLive(tile,tile,"white",SURE,true).value).toBeNull();
 });

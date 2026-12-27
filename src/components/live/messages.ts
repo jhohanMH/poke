@@ -86,3 +86,27 @@ export class BarUpdates {
     return text;
   }
 }
+
+/** El archivo nativo conserva 500 líneas. Agrupar por zona sin ocultar cambios. */
+export class RejectionLog {
+  private pending = new Map<string, { since:number; count:number }>();
+
+  update(details: string[], ms: number) {
+    const current = new Set(details);
+    const lines: string[] = [];
+    for (const [detail, batch] of this.pending) {
+      if (current.has(detail) && ms - batch.since < 5000) continue;
+      if (batch.count) lines.push(detail + " repeticiones=" + batch.count);
+      this.pending.delete(detail);
+    }
+    for (const detail of current) {
+      const batch = this.pending.get(detail);
+      if (batch) batch.count++;
+      else {
+        this.pending.set(detail, { since:ms, count:0 });
+        lines.push(detail);
+      }
+    }
+    return lines;
+  }
+}
