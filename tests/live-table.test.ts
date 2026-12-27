@@ -1,3 +1,4 @@
+import { deflateRawSync } from "node:zlib";
 import { parseBlinds } from "@/vision/blinds";
 import { expect, test, vi } from "vitest";
 import { LiveReader } from "@/components/live/Capture";
@@ -156,4 +157,18 @@ test("la entrega incremental exige un lote inicial y estabiliza recortes idénti
   live.decode({crops:sample(8).map(px => Buffer.from(px.data).toString("base64")),id:"0"});
   live.decode({crops,id:"125"});
   expect(live.decode({crops,id:"250"}).table?.rejected).toContain("call=ilegible");
+});
+
+test("el puente descomprime DEFLATE crudo sin cambiar los píxeles ni aceptar tamaños truncados", () => {
+  const reader = new LiveReader();
+  const px = sample(8);
+  const zip = (data: Uint8Array) => "~" + deflateRawSync(data, {level:1}).toString("base64");
+  const crops = px.map(p => zip(new Uint8Array(p.data)));
+  const plain = px.map(p => Buffer.from(p.data).toString("base64"));
+  const reference = new LiveReader();
+  for (const id of ["0","125","250"]) {
+    expect(reader.decode({crops,id})).toEqual(reference.decode({crops:plain,id}));
+  }
+  crops[0] = zip(new Uint8Array(px[0].data.length-1));
+  expect(() => reader.decode({crops,id:"375"})).toThrow("Tamaño incorrecto");
 });

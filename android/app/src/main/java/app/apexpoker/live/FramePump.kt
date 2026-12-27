@@ -38,6 +38,9 @@ internal class FramePump(
     private var failure = ""
     private var fullFrame = true
     private var lastDelivered = 0L
+    private var cropMs = 0L
+    private var webMs = 0L
+    private var payload = 0
 
     // Si el lote tarda más de 125 ms, reanudar al confirmarlo en lugar de perder otro periodo.
     private fun finish() {
@@ -110,7 +113,7 @@ internal class FramePump(
                 val fps = (delivered - lastDelivered) * 1000.0 / (now - lastReport)
                 lastReport = now
                 lastDelivered = delivered
-                log("Fotogramas=$received JS=$delivered enVuelo=$busy segundoPlano=${plugin?.background} fps=${"%.2f".format(fps)}")
+                log("Fotogramas=$received JS=$delivered enVuelo=$busy segundoPlano=${plugin?.background} fps=${"%.2f".format(fps)} recorteMs=$cropMs webMs=$webMs bytes=$payload")
                 if (!service.checkOverlay()) return
             }
             // No leer la propia interfaz al volver a corregir cartas.
@@ -181,9 +184,13 @@ internal class FramePump(
             status("Esperando página local")
             return
         }
+        val dispatch = SystemClock.elapsedRealtime()
+        cropMs = dispatch - sentAt
+        payload = data.length
         evaluating = webView
         try {
             webView.evaluateJavascript("window.__apexFrame($data)") { result ->
+                webMs = SystemClock.elapsedRealtime() - dispatch
                 if (closed || evaluating !== webView) return@evaluateJavascript
                 evaluating = null
                 finish()

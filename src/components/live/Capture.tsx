@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { inflateSync } from "fflate";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import type { Card } from "@/shared/cards";
@@ -50,11 +51,16 @@ export class LiveReader {
         return this.previous[i];
       }
       const fromBase64 = (Uint8Array as unknown as { fromBase64?: (value: string) => Uint8Array }).fromBase64;
-      const bytes = fromBase64 ? fromBase64(encoded) : atob(encoded);
-      if (bytes.length !== w * h * 4) throw Error("Tamaño incorrecto");
-      if (typeof bytes !== "string") return { width:w, height:h, data:bytes };
-      const data = new Uint8Array(bytes.length);
-      for (let i = 0; i < data.length; i++) data[i] = bytes.charCodeAt(i);
+      const compressed = encoded.startsWith("~");
+      const payload = compressed ? encoded.slice(1) : encoded;
+      const bytes = fromBase64 ? fromBase64(payload) : atob(payload);
+      const packed = typeof bytes === "string" ? new Uint8Array(bytes.length) : bytes;
+      if (typeof bytes === "string") {
+        for (let i = 0; i < bytes.length; i++) packed[i] = bytes.charCodeAt(i);
+      }
+      const size = w * h * 4;
+      const data = compressed ? inflateSync(packed, { out: new Uint8Array(size + 1) }) : packed;
+      if (data.length !== size) throw Error("Tamaño incorrecto");
       return { width: w, height: h, data };
     });
     this.previous = tiles;

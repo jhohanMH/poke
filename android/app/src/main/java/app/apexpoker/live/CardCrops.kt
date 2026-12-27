@@ -8,6 +8,7 @@ import android.media.Image
 import android.util.Base64
 import org.json.JSONArray
 import java.nio.ByteBuffer
+import java.util.zip.Deflater
 import kotlin.math.roundToInt
 
 /** Un único hilo reutiliza los búferes. Nunca se materializa un bitmap de la pantalla. */
@@ -38,45 +39,57 @@ internal class CardCrops(json: String, width: Int, height: Int) {
     }
 
     private val raw = regions.map { Bitmap.createBitmap(it.width(), it.height(), Bitmap.Config.ARGB_8888) }
-    private val pixels = ByteBuffer.allocate(raw.maxOf { it.byteCount })
     private val canvases = tiles.map { Canvas(it) }
     private val destinations = tiles.map { Rect(0, 0, it.width, it.height) }
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val rgba = ByteBuffer.allocate(tiles.maxOf { it.byteCount })
 
     private val previous = raw.map { ByteArray(it.byteCount) }
+    private val scratch = raw.map { ByteArray(it.byteCount) }
+    private val compressed = ByteArray(rgba.capacity())
+
+    // DEFLATE sin cabecera por tesela. Si no reduce el tráfico, enviar los bytes originales.
+    private fun pack(bytes: ByteArray, size: Int, compressor: Deflater): String {
+        compressor.reset()
+        compressor.setInput(bytes, 0, size)
+        compressor.finish()
+        val length = compressor.deflate(compressed, 0, size)
+        if (compressor.finished() && length < size) {
+            return "\"~${Base64.encodeToString(compressed, 0, length, Base64.NO_WRAP)}\""
+        }
+        return "\"${Base64.encodeToString(bytes, 0, size, Base64.NO_WRAP)}\""
+    }
 
     // Solo se reutiliza un recorte idéntico al último confirmado por el WebView.
     fun encode(image: Image, full: Boolean): String {
         val plane = image.planes[0]
         require(plane.pixelStride == 4)
         val src = plane.buffer.duplicate()
-        // Base64 sin saltos de línea solo contiene caracteres seguros dentro de estas comillas.
-        return regions.indices.joinToString(",", "[", "]") { i ->
-            val zone = regions[i]
-            pixels.clear()
-            for (row in zone.top until zone.bottom) {
-                val offset = row * plane.rowStride + zone.left * 4
-                src.limit(offset + zone.width() * 4)
-                src.position(offset)
-                pixels.put(src)
+        val compressor = Deflater(Deflater.BEST_SPEED, true)
+        try {
+            return regions.indices.joinToString(",", "[", "]") { i ->
+                val zone = regions[i]
+                val pixels = scratch[i]
+                val rowBytes = zone.width() * 4
+                for (row in zone.top until zone.bottom) {
+                    src.position(row * plane.rowStride + zone.left * 4)
+                    src.get(pixels, (row - zone.top) * rowBytes, rowBytes)
+                }
+                if (!full && previous[i].contentEquals(pixels)) return@joinToString "null"
+                pixels.copyInto(previous[i])
+                val tile = tiles[i]
+                if (zone.width() == tile.width && zone.height() == tile.height) {
+                    return@joinToString pack(pixels, pixels.size, compressor)
+                }
+                raw[i].copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+                tile.eraseColor(0)
+                canvases[i].drawBitmap(raw[i], null, destinations[i], paint)
+                rgba.clear()
+                tile.copyPixelsToBuffer(rgba)
+                pack(rgba.array(), tile.byteCount, compressor)
             }
-            val count = pixels.position()
-            if (!full && ByteBuffer.wrap(previous[i]) == ByteBuffer.wrap(pixels.array(), 0, count)) {
-                return@joinToString "null"
-            }
-            System.arraycopy(pixels.array(), 0, previous[i], 0, count)
-            if (zone.width() == tiles[i].width && zone.height() == tiles[i].height) {
-                return@joinToString "\"${Base64.encodeToString(previous[i], Base64.NO_WRAP)}\""
-            }
-            pixels.flip()
-            raw[i].copyPixelsFromBuffer(pixels)
-            val tile = tiles[i]
-            tile.eraseColor(0)
-            canvases[i].drawBitmap(raw[i], null, destinations[i], paint)
-            rgba.clear()
-            tile.copyPixelsToBuffer(rgba)
-            "\"${Base64.encodeToString(rgba.array(), 0, tile.byteCount, Base64.NO_WRAP)}\""
+        } finally {
+            compressor.end()
         }
     }
 }

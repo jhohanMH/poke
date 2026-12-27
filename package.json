@@ -19,6 +19,7 @@
     "@capacitor/android": "^7.6.11",
     "@capacitor/cli": "^7.6.11",
     "@capacitor/core": "^7.6.11",
+    "fflate": "0.8.4",
     "mediabunny": "^1.66.8",
     "next": "16.5.3",
     "react": "19.3.1",
