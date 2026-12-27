@@ -16,6 +16,7 @@ import { arrivalsFor, arrivalText, startOf } from "../preflop/arrival";
 import { PaceNote, type PaceInfo } from "../strategy/PaceNote";
 import { useStrategy } from "../strategy/useStrategy";
 import { useBack } from "../useBack";
+import { Capture, type Observation } from "./Capture";
 import { CardPad } from "./CardPad";
 
 /** Cartas que hay en la mesa al terminar cada paso. */
@@ -105,6 +106,9 @@ export function Live({ onClose }: { onClose: () => void }) {
   const [answer, setAnswer] = useState<{ data: LiveAnswer; pace: PaceInfo } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(true);
+  const [needsLine, setNeedsLine] = useState(false);
+  const [doubt, setDoubt] = useState<number | null>(null);
+  const fixed = useRef(new Map<number, Card>());
   const asked = useRef({ id: 0, at: 0, first: 0 });
   useAwake();
   useBack(onClose);
@@ -130,6 +134,9 @@ export function Live({ onClose }: { onClose: () => void }) {
   const reset = (keep = 0) => {
     strategy.send({ type: "abort" });
     asked.current.id++;
+    for (const i of fixed.current.keys()) if (i >= keep) fixed.current.delete(i);
+    setNeedsLine(false);
+    setDoubt(null);
     setCards(cards.slice(0, keep));
     setClosed([]);
     setAnswer(null);
@@ -143,15 +150,15 @@ export function Live({ onClose }: { onClose: () => void }) {
     setLine("");
   };
   const again = () => {
+    setLine("");
     reset();
     // El botón avanza un asiento en cada mano, así que yo hablo un puesto antes.
     sit((me + BIG) % (BIG + 1));
   };
-  const pick = (c: Card) => {
-    const all = [...cards, c];
+  const submit = (all: Card[], at: number) => {
     setCards(all);
     if (all.length < 5 || !start) return;
-    asked.current = { id: asked.current.id + 1, at: performance.now(), first: 0 };
+    asked.current = { id: asked.current.id + 1, at, first: 0 };
     setAnswer(null);
     setError(null);
     setAdding(false);
@@ -160,6 +167,7 @@ export function Live({ onClose }: { onClose: () => void }) {
   };
   /** Pasa a la calle siguiente: primero cómo se cerró esta y después la carta. */
   const next = (c: Closing) => {
+    setNeedsLine(false);
     setClosed([...closed, c.line]);
     setAdding(true);
   };
@@ -171,10 +179,60 @@ export function Live({ onClose }: { onClose: () => void }) {
   // Las cartas de una calle ya cerrada no se borran desde aquí.
   const floor = street >= 2 ? upTo - 1 : 0;
   const advice = table && now && cards.length >= 2 ? preflopAdvice(table, me, now.line, [cards[0], cards[1]]) : null;
-  const face = (c: Card | undefined, i: number) => <span key={i} className="aspect-[5/7] min-w-0" role={c === undefined ? undefined : "img"} aria-label={c === undefined ? undefined : cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</span>;
+  const pick = (card: Card, at: number) => {
+    fixed.current.set(cards.length, card);
+    setNeedsLine(false);
+    setDoubt(null);
+    submit([...cards, card], at);
+  };
+  const correct = (i: number) => {
+    reset(i);
+    setClosed(closed.slice(0, Math.max(0, i - 4)));
+    setDoubt(i);
+  };
+  const receive = (slots: Observation, at: number) => {
+    if (!slots) {
+      setLine("");
+      reset();
+      return;
+    }
+    if (!table) return;
+    // Una corrección manual conserva su valor hasta el final de esta mano.
+    const conflict = cards.findIndex((card, i) => !fixed.current.has(i) &&
+      (slots[i].uncertain || (slots[i].card !== null && slots[i].card !== card)));
+    if (conflict >= 0) {
+      correct(conflict);
+      return;
+    }
+    if (!adding) {
+      const nextSlot = slots[cards.length];
+      setNeedsLine(Boolean(nextSlot && (nextSlot.card !== null || nextSlot.uncertain)));
+      return;
+    }
+    const all = [...cards];
+    let mark: number | null = null;
+    while (all.length < upTo) {
+      const i = all.length;
+      const slot = slots[i];
+      if (slot.uncertain || (slot.card !== null && all.includes(slot.card))) {
+        mark = i;
+        break;
+      }
+      if (slot.card === null) break;
+      all.push(slot.card);
+    }
+    setDoubt(mark);
+    if (all.length > cards.length && (all.length < 5 || start)) submit(all, at);
+  };
+  const overlay = doubt !== null ? "Toca " + (doubt + 1)
+    : needsLine ? "Línea"
+    : adding ? (cards.length >= 2 && cards.length < 5 ? advice?.text : "") ?? ""
+    : main && answer && answer.data.rarest >= ASSUMPTIONS.unknown ? order(main.move, main.toCall) : "";
+  const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Modo en vivo" className="fixed inset-0 z-20 flex h-dvh flex-col gap-2 overflow-hidden bg-felt px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center justify-between gap-2 text-xs text-muted">
+        <Capture receive={receive} text={overlay} />
         <span className="leading-snug">Modo en vivo. Para practicar o donde se permita ayuda.</span>
         <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-ink">Salir</button>
       </header>
@@ -208,6 +266,7 @@ export function Live({ onClose }: { onClose: () => void }) {
           <div className="grid shrink-0 grid-cols-[1fr_1fr_0.35fr_repeat(5,1fr)] gap-1" data-testid="live-cards">
             {[0, 1].map((i) => face(cards[i], i))}<span aria-hidden />{[2, 3, 4, 5, 6].map((i) => face(cards[i], i))}
           </div>
+          {doubt !== null && <p role="alert" className="text-warn">Toca en la baraja la carta {doubt + 1} marcada</p>}
           {adding ? (
             <>
               <div className="flex min-h-12 shrink-0 items-center justify-between gap-2">
@@ -217,7 +276,7 @@ export function Live({ onClose }: { onClose: () => void }) {
                 ) : cards.length < 2 && <button type="button" onClick={() => setTable(null)} className="min-h-11 rounded-lg bg-panel px-3 text-sm font-semibold text-accent">{table.format === "torneo" ? "Torneo" : "Cash"}, {table.stack}</button>}
               </div>
               <CardPad used={cards} blocked={street === 1 && !now} onPick={pick}>
-                <button type="button" onClick={() => setCards(cards.slice(0, -1))} disabled={cards.length <= floor} className="col-span-4 ml-1 rounded-md bg-panel text-sm font-semibold text-muted disabled:opacity-40">Borrar la última</button>
+                <button type="button" onClick={() => correct(cards.length - 1)} disabled={cards.length <= floor} className="col-span-4 ml-1 rounded-md bg-panel text-sm font-semibold text-muted disabled:opacity-40">Borrar la última</button>
               </CardPad>
             </>
           ) : (
