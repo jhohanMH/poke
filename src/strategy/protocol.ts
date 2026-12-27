@@ -38,7 +38,7 @@ export interface SpotQuery {
   unit: string;
 }
 
-/** Una calle recién empezada, para saber qué hacer en ella pase lo que pase. */
+/** Una decisión en vivo con importes en ciegas grandes. */
 export interface LiveAsk {
   hero: [Card, Card];
   board: Card[];
@@ -48,6 +48,8 @@ export interface LiveAsk {
   pot: number;
   stack: number;
   initiative: 0 | 1 | null;
+  /** Acciones observadas antes de mi decisión actual. */
+  current: Move[];
   /** Cómo se cerró cada calle anterior, desde el flop. */
   line: Move[][];
 }

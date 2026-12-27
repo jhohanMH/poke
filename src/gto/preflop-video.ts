@@ -15,7 +15,11 @@ const close = (a: number, b: number, top: number) => Math.max(a / b, b / a) <= t
 export function tableSeat({ players }: TableHand, seat: number): number | null {
   const p = players.find((x) => x.seat === seat);
   if (!p || players.length < 3) return null;
-  return p.place < 3 ? 5 + p.place : 5 - (players.length - p.place);
+  return positionAt(p.place, players.length);
+}
+
+export function positionAt(place: number, count: number) {
+  return place < 3 ? 5 + place : 5 - (count - place);
 }
 
 /** Una decisión mía antes del flop: lo que ya había pasado y lo que hice. Los puestos, como en las tablas de 8. */

@@ -21,7 +21,7 @@ internal class CaptureBar(context: Context, screenHeight: Int) {
         setBackgroundColor(0xF20B201B.toInt())
         text = "leyendo…"
     }
-    // En vertical, queda entre el tablero y los botones de la mesa, fuera de los siete recortes.
+    // En vertical, queda entre el tablero y los botones de la mesa, fuera de los recortes del perfil.
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT, screenHeight / 12,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

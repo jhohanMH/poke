@@ -156,7 +156,7 @@ export function drawFrame(scene: Scene, seed = 1): Pixels {
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** Mosaico con `grid` × `grid` muestras por píxel: una basta a escala 1; al reducir hacen falta más. */
-function compose(frame: Pixels, size: { width: number; height: number }, parts: readonly (readonly [Rect, Rect])[], grid = 1): Pixels {
+export function compose(frame: Pixels, size: { width: number; height: number }, parts: readonly (readonly [Rect, Rect])[], grid = 1): Pixels {
   const data = new Uint8ClampedArray(size.width * size.height * 4);
   for (const [r, t] of parts)
     for (let y = 0; y < t.height; y++)

@@ -18,7 +18,7 @@ test("espera votos, marca lecturas débiles y reinicia al desaparecer el tablero
   expect(reader.push(frame(2), 2125)?.[0].card).toBeNull();
 });
 
-test("el puente rechaza fotogramas y tamaños distintos de los siete recortes", () => {
+test("el puente rechaza fotogramas y tamaños distintos del perfil de recortes", () => {
   const reader = new LiveReader();
   expect(() => reader.decode({ id: "1", crops: [""] })).toThrow();
   expect(() => reader.decode({ id: "2", crops: Array(7).fill("") })).toThrow();

@@ -21,7 +21,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 ## Reglas estrictas
 
 1. **Cero llamadas externas en ejecución.** Ni APIs de IA, ni analítica, ni fuentes o scripts remotos. `output: "export"` elimina el servidor y la CSP de `vercel.json` (`connect-src 'self'`) bloquea el resto. No relajar ninguna de las dos.
-2. **Visión por zonas.** 7 zonas calibrables: 2 Hero, 3 Flop, 1 Turn, 1 River. Solo se procesa la esquina superior izquierda (rango y palo) a 15 FPS: umbral adaptativo, coincidencia de plantillas y color (baraja de 2 o 4 colores).
+2. **Visión por zonas.** En Android, 38 zonas calibrables a un máximo de 8 FPS. Las siete cartas se complementan con doce importes, diez botones de reparto y nueve dorsos. El lector de importes se activa desde el flop. Por debajo del 90 % en bote o pago se retira el veredicto hasta tener una lectura válida o una corrección.
 3. **Fallback táctil instantáneo.** Cada carta es un botón grande que abre un selector: 1 toque para rango, 1 para palo. Una carta fijada a mano manda sobre la visión hasta que el usuario la libere.
 4. **Matemática en worker.** Evaluador, equity, pot odds, SPR y rangos corren en `engine.worker.ts`; tendencias y explicaciones, en `strategy.worker.ts`, que reparte el solver entre varios `solver.worker.ts`. Nunca en el hilo principal.
 5. **El hilo principal solo pinta.** Prohibido `getImageData` fuera de un worker.
@@ -51,7 +51,7 @@ Stack: Next.js 16 (App Router, exportación estática), React 19 con React Compi
 - **Obsolescencia:** cada petición lleva un `id` creciente y la UI ignora respuestas antiguas.
 - **Cartas:** enteros 0..51 (`rango * 4 + palo`), definidos en `src/shared/cards.ts`.
 - **Bucles críticos:** arrays tipados preasignados, sin crear objetos por iteración.
-- **BCPoker.** La antigua regla 6 que prohibía la ayuda en vivo queda revocada. El APK lee siete zonas de la pantalla con MediaProjection y muestra el veredicto en una barra flotante nativa. También se pueden analizar grabaciones de manos terminadas. Ver `docs/android.md`, `docs/proposals.md` y `research/bcpoker/`.
+- **BCPoker.** La antigua regla 6 que prohibía la ayuda en vivo queda revocada. El APK lee recortes de la pantalla con MediaProjection y muestra el veredicto en una barra flotante nativa. También se pueden analizar grabaciones de manos terminadas. Ver `docs/android.md`, `docs/proposals.md` y `research/bcpoker/`.
 - **Lectura dudosa = rechazo.** Es mejor no leer que leer otra carta u otro importe. El palo se lee dos veces y ambas deben coincidir.
 - **Equity en TypeScript, solver en WebAssembly:** datos en `docs/engine.md`. La CSP añade `'wasm-unsafe-eval'`, que solo permite compilar WebAssembly. Plataforma en `docs/architecture.md`.
 - **Decodificación directa** (`decode.ts`): mediabunny abre el archivo, pero en Android su decodificador copia enteros los sesenta fotogramas de cada segundo. Aquí cada uno se dibuja **dentro del aviso en que sale** o se suelta: guardarlo para después trae de vuelta un fallo de Chrome que cambia su imagen. La biblioteca queda de reserva para archivos raros.

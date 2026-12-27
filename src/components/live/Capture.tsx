@@ -1,13 +1,15 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { SLOTS, type Card } from "@/shared/cards";
+import type { Card } from "@/shared/cards";
 import { CARD_TILE, type Roi } from "@/vision/atlas";
 import { CardReader, type CardReading } from "@/vision/card-reader";
 import { HandTracker, doubtful, SURE } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
+import { LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
 import { Stabilizer } from "@/vision/stabilizer";
 
+type NativeZone = Roi & { w: number; h: number };
 type Frame = { id: string; crops: string[] };
 declare global {
   interface Window {
@@ -16,19 +18,22 @@ declare global {
 }
 type ServiceState = "live" | "retry" | "restart" | "stopped";
 const native = registerPlugin<{
-  start(options: { zones: Roi[] }): Promise<void>;
+  start(options: { zones: NativeZone[] }): Promise<void>;
   stop(): Promise<void>;
+  rejected(options: { detail: string }): Promise<void>;
   copyLog(): Promise<void>;
   shouldResume(): Promise<{ resume: boolean }>;
-  update(options: { text?: string; zones?: Roi[] }): Promise<void>;
+  update(options: { text?: string; zones?: NativeZone[] }): Promise<void>;
   addListener(event: "state", cb: (event: { status: ServiceState }) => void): Promise<PluginListenerHandle>;
 }>("Capture");
 
-const defaults = SLOTS.map(s => BCPOKER_MOBILE.rois[s]);
+const defaults = LIVE_ZONES.map(z => z.roi);
+const sized = (zones: Roi[]) => zones.map((z, i) => ({ ...z, w: LIVE_ZONES[i].w, h: LIVE_ZONES[i].h }));
 const key = BCPOKER_MOBILE.id + ":capture";
 const tile = { ...CARD_TILE, x: 0, y: 0 };
 
 export class LiveReader {
+  private seats = new TableReader();
   private reader = new CardReader(BCPOKER_MOBILE.cards);
   private stable = new Stabilizer(7);
   private tracker = new HandTracker();
@@ -36,15 +41,23 @@ export class LiveReader {
   private hero = false;
 
   decode({ crops, id }: Frame) {
-    if (crops.length !== 7) throw Error("Faltan recortes");
-    const readings = crops.map(encoded => {
+    if (crops.length !== LIVE_ZONES.length) throw Error("Faltan recortes");
+    const tiles = crops.map((encoded, i) => {
+      const { w, h } = LIVE_ZONES[i];
       const bytes = atob(encoded);
+      if (bytes.length !== w * h * 4) throw Error("Tamaño incorrecto");
       const data = new Uint8Array(bytes.length);
       for (let i = 0; i < data.length; i++) data[i] = bytes.charCodeAt(i);
-      if (data.length !== tile.width * tile.height * 4) throw Error("Tamaño incorrecto");
-      return this.reader.read({ ...tile, data }, tile);
+      return { width: w, height: h, data };
     });
-    return this.push(readings, Number(id));
+    const readings = tiles.slice(0, 7).map(px => this.reader.read(px, tile));
+    const slots = this.push(readings, Number(id));
+    if (!slots) {
+      this.seats = new TableReader();
+      return { slots, table: null };
+    }
+    const postflop = slots.slice(2, 5).every((s, i) => readings[i+2].present && (s.card !== null || s.uncertain));
+    return { slots, table: this.seats.read(tiles, postflop) };
   }
 
   push(readings: CardReading[], ms: number) {
@@ -86,14 +99,15 @@ export async function resumeCapture() {
 function savedZones() {
   try {
     const saved: Roi[] = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (Array.isArray(saved) && saved.length === 7 && saved.every(z =>
-      z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.25 && z.height >= 0.01 &&
-      z.height <= 0.2 && z.x + z.width <= 1 && z.y + z.height <= 1)) return saved;
+    if (Array.isArray(saved) && (saved.length === 7 || saved.length === defaults.length) && saved.every(z =>
+      [z.x, z.y, z.width, z.height].every(Number.isFinite) &&
+      z.x >= 0 && z.y >= 0 && z.width >= 0.01 && z.width <= 0.32 && z.height >= 0.01 &&
+      z.height <= 0.2 && z.x + z.width <= 1 && z.y + z.height <= 1)) return [...saved, ...defaults.slice(saved.length)];
   } catch { /* Se puede iniciar con el perfil original. */ }
   return defaults;
 }
 
-export function useCapture(receive: (result: Observation, at: number) => void, text: string) {
+export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void) {
   const [zones, setZones] = useState(savedZones);
   const [status, setStatus] = useState<"web" | "starting" | "live" | "retry" | "stopped">(
     () => Capacitor.getPlatform() === "android" ? "starting" : "web"
@@ -101,6 +115,7 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
   const [error, setError] = useState("");
   const [copy, setCopy] = useState("Copiar registro");
   const [edit, setEdit] = useState(false);
+  const onLost = useEffectEvent(invalidate);
   const onRead = useEffectEvent(receive);
 
   const start = useCallback(async () => {
@@ -108,7 +123,7 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
     setError("");
     try {
       // La respuesta confirma la solicitud. Solo el servicio confirma que está en marcha.
-      await native.start({ zones: savedZones() });
+      await native.start({ zones: sized(savedZones()) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Revisa los permisos de captura y superposición");
       setStatus("retry");
@@ -125,11 +140,13 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
       if (!alive || !enabled) return false;
       try {
         const at = performance.now();
-        const result = reader.decode({ crops, id: String(at) });
+        const { slots, table } = reader.decode({ crops, id: String(at) });
+        if (table?.rejected.length) void native.rejected({ detail: table.rejected.join(" ") });
         // El WebView oculto puede dejar de pintar. Confirmar el lote sin esperar al repintado.
-        flushSync(() => onRead(result, at));
+        flushSync(() => onRead(slots, table));
         return true;
       } catch {
+        flushSync(onLost);
         reader = new LiveReader();
         return false;
       }
@@ -138,6 +155,7 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
       handle = await native.addListener("state", ({ status }) => {
         if (!alive) return;
         enabled = status === "live";
+        if (!enabled) onLost();
         if (status === "restart") {
           void start();
           return;
@@ -164,7 +182,7 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
   }, [start]);
 
   useEffect(() => {
-    if (status === "live") void native.update({ text, zones });
+    if (status === "live") void native.update({ text, zones: sized(zones) });
   }, [text, zones, status]);
 
   if (status === "web") return { controls: null, gate: null };
@@ -186,10 +204,10 @@ export function useCapture(receive: (result: Observation, at: number) => void, t
     {edit && <div className="fixed inset-0 z-30 overflow-auto bg-felt p-5 text-base">
       <h2>Zonas relativas · X, Y, ancho y alto</h2>
       {zones.map((zone, i) => <fieldset key={i} className="my-3 grid grid-cols-2 gap-2">
-        <legend>{SLOTS[i]}</legend>
+        <legend>{LIVE_ZONES[i].label}</legend>
         {(["x", "y", "width", "height"] as const).map(k => {
           const min = k === "x" || k === "y" ? 0 : 0.01;
-          const max = { x: 1-zone.width, y: 1-zone.height, width: Math.min(0.25, 1-zone.x), height: Math.min(0.2, 1-zone.y) }[k];
+          const max = { x: 1-zone.width, y: 1-zone.height, width: Math.min(0.32, 1-zone.x), height: Math.min(0.2, 1-zone.y) }[k];
           return <label key={k}>{k} {zone[k].toFixed(3)}
             <input className="block w-full" type="range" min={min} max={max} step="0.001" value={zone[k]}
               onChange={e => setZones(zones.map((z, j) => j === i ? { ...z, [k]: e.target.valueAsNumber } : z))} />

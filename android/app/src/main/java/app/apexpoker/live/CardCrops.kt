@@ -13,16 +13,25 @@ import kotlin.math.roundToInt
 /** Un único hilo reutiliza los búferes. Nunca se materializa un bitmap de la pantalla. */
 internal class CardCrops(json: String, width: Int, height: Int) {
     private val regions: List<Rect>
+    private val tiles: List<Bitmap>
     init {
         val array = JSONArray(json)
-        require(array.length() == 7)
-        regions = List(7) { i ->
+        // 7 cartas, 12 importes, 10 botones y 9 dorsos.
+        require(array.length() == 38)
+        tiles = List(array.length()) { i ->
+            val z = array.getJSONObject(i)
+            val w = z.getInt("w")
+            val h = z.getInt("h")
+            require(w in 1..320 && h in 1..176)
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }
+        regions = List(array.length()) { i ->
             val z = array.getJSONObject(i)
             val x = z.getDouble("x")
             val y = z.getDouble("y")
             val dx = z.getDouble("width")
             val dy = z.getDouble("height")
-            require(dx in 0.01..0.25 && dy in 0.01..0.2 && x >= 0 && y >= 0 && x+dx <= 1 && y+dy <= 1)
+            require(dx in 0.01..0.32 && dy in 0.01..0.2 && x >= 0 && y >= 0 && x+dx <= 1 && y+dy <= 1)
             Rect((x*width).roundToInt(), (y*height).roundToInt(),
                 ((x+dx)*width).roundToInt(), ((y+dy)*height).roundToInt())
         }
@@ -30,11 +39,10 @@ internal class CardCrops(json: String, width: Int, height: Int) {
 
     private val raw = regions.map { Bitmap.createBitmap(it.width(), it.height(), Bitmap.Config.ARGB_8888) }
     private val pixels = ByteBuffer.allocate(raw.maxOf { it.byteCount })
-    private val tile = Bitmap.createBitmap(128, 176, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(tile)
-    private val destination = Rect(0, 0, tile.width, tile.height)
+    private val canvases = tiles.map { Canvas(it) }
+    private val destinations = tiles.map { Rect(0, 0, it.width, it.height) }
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val rgba = ByteBuffer.allocate(tile.byteCount)
+    private val rgba = ByteBuffer.allocate(tiles.maxOf { it.byteCount })
 
     fun encode(image: Image): String {
         val plane = image.planes[0]
@@ -52,11 +60,12 @@ internal class CardCrops(json: String, width: Int, height: Int) {
             }
             pixels.flip()
             raw[i].copyPixelsFromBuffer(pixels)
+            val tile = tiles[i]
             tile.eraseColor(0)
-            canvas.drawBitmap(raw[i], null, destination, paint)
+            canvases[i].drawBitmap(raw[i], null, destinations[i], paint)
             rgba.clear()
             tile.copyPixelsToBuffer(rgba)
-            "\"${Base64.encodeToString(rgba.array(), Base64.NO_WRAP)}\""
+            "\"${Base64.encodeToString(rgba.array(), 0, tile.byteCount, Base64.NO_WRAP)}\""
         }
     }
 }

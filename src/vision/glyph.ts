@@ -119,8 +119,9 @@ export interface Match {
 export class TemplateSet {
   private readonly entries: { label: string; v: Float32Array }[];
 
-  constructor(templates: Record<string, string>) {
-    this.entries = Object.entries(templates).map(([label, text]) => ({ label, v: normalise(decodeGlyph(text)) }));
+  constructor(templates: Record<string, string>, variants: Record<string, string[]> = {}) {
+    this.entries = Object.entries(templates).flatMap(([label, text]) =>
+      [text, ...(variants[label] ?? [])].map(sample => ({ label, v: normalise(decodeGlyph(sample)) })));
   }
 
   match(glyph: Float32Array, allowed?: (label: string) => boolean): Match {
@@ -132,9 +133,9 @@ export class TemplateSet {
       let s = 0;
       for (let i = 0; i < GLYPH_SIZE; i++) s += g[i] * v[i];
       if (s > best.score) {
-        second = best.score;
+        if (best.label !== label) second = best.score;
         best = { label, score: s, margin: 0 };
-      } else if (s > second) second = s;
+      } else if (best.label !== label && s > second) second = s;
     }
     best.margin = best.score - second;
     return best;

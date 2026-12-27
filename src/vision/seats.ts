@@ -62,6 +62,20 @@ const GREY = (r: number, g: number, b: number) => Math.min(r, g, b) > 110 && Mat
 const GREEN = (r: number, g: number, b: number) => g > 115 && g > 1.6 * r && g > 1.35 * b;
 const RED = (r: number, g: number, b: number) => r > 170 && r > 2.3 * g && r > 2.3 * b;
 
+/** Mismas señales en los recortes independientes del servicio Android. */
+export function liveSeat(plate: Pixels, back: Pixels, button: Pixels) {
+  const light = share(back, 0, 0, back.width, back.height, LIGHT);
+  const lime = share(back, 0, 0, back.width, back.height, LIME);
+  const holding = light > 0.3 && lime > 0.2 && light + lime > 0.7;
+  // Solo presencia de tinta central, sin identificar importes antes del flop.
+  const ink = share(plate, 24, 14, 112, 20, LIGHT);
+  return { occupied: holding || (ink > 0.03 && ink < 0.65), holding, dealer: hasDealer(button) };
+}
+
+export function hasDealer(px: Pixels) {
+  return share(px, 0, 0, px.width, px.height, YELLOW) > 0.3;
+}
+
 const blank = (width: number, height: number): Pixels => ({ data: new Uint8ClampedArray(width * height * 4), width, height });
 const card = blank(CARD_TILE.width, CARD_TILE.height);
 /** Tamaño de la placa de fichas en la grabación con la que se aprendieron los números. */

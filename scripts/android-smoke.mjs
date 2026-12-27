@@ -90,7 +90,7 @@ try {
   await acceptProjection();
   await waitFor(() => log().includes("Estado=live"), "No arrancó el servicio");
   shell("am", "start", "-W", "-a", "android.settings.SETTINGS");
-  await waitFor(() => log().includes("Primer fotograma procesado"), "No llegó el primer lote");
+  await waitFor(() => log().includes("Primer fotograma procesado: 38 recortes"), "No llegó el primer lote");
   const frames = () => Number([...log().matchAll(/JS=(\d+)/g)].at(-1)?.[1] ?? 0);
   const first = frames();
   for (let i = 0; i < 8; i++) {

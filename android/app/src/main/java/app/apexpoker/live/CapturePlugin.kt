@@ -171,6 +171,11 @@ class CapturePlugin : Plugin() {
         }
     }
 
+    @PluginMethod fun rejected(call: PluginCall) {
+        log("Importes rechazados " + call.getString("detail").orEmpty())
+        call.resolve()
+    }
+
     @PluginMethod fun copyLog(call: PluginCall) {
         log("Copiar registro")
         CaptureLog.snapshot { text ->

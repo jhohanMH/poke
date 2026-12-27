@@ -98,6 +98,20 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   await live.getByLabel("Antes del flop").selectOption({ label: "Sube, resubo y paga" });
   expect(await fits()).toEqual([0, 0]);
   await tap("Kd", "8c", "3s");
+  const missing = live.getByRole("button", { name: /falta bote/ });
+  await missing.click();
+  expect(await live.getByTestId("live-verdict").count()).toBe(0);
+  expect(await live.getByText("Pensando…").count()).toBe(0);
+  const form = live.getByRole("dialog", { name: "Datos de la mesa" });
+  await form.getByRole("textbox", { name: "Ciega grande" }).fill("100");
+  await form.getByLabel("Bote total").fill("1800");
+  await form.getByLabel("Mi stack").fill("9200");
+  await form.getByLabel("Stack rival").fill("9200");
+  await form.getByRole("button", { name: "Aplicar" }).click();
+  // Falta a pagar. Un campo vacío nunca se convierte en pasar.
+  await missing.click();
+  await form.getByLabel("A pagar").fill("0");
+  await form.getByRole("button", { name: "Aplicar" }).click();
   // Primero la jugada, sin cifra; después la cifra, en el mismo sitio.
   await live.getByTestId("live-verdict").waitFor({ timeout: 30_000 });
   expect(await live.getByTestId("live-verdict").textContent()).toMatch(/^(Pasa|Apuesta|Sube|Paga|All-in|Tira)/);
@@ -107,10 +121,24 @@ it("en vivo: cartas, mesa y veredicto, sin desplazarse", async () => {
   await live.getByRole("button", { name: "Sigue la mano" }).click();
   await live.getByRole("group", { name: "Cómo acabó la calle" }).getByRole("button").first().click();
   await tap("2h");
+  await live.getByRole("button", { name: /Bote 1800 · A pagar 0/ }).click();
+  await form.getByLabel("Bote total").fill("4000");
+  await form.getByLabel("A pagar").fill("500");
+  await form.getByRole("button", { name: "Aplicar" }).click();
   await live.getByTestId("live-verdict").waitFor({ timeout: 30_000 });
+  // Retirar el pago también retira el veredicto que ya estaba en pantalla.
+  await live.getByRole("button", { name: /Bote 4000 · A pagar 500/ }).click();
+  await form.getByLabel("A pagar").fill("");
+  await form.getByRole("button", { name: "Aplicar" }).click();
+  await missing.waitFor();
+  expect(await live.getByTestId("live-verdict").count()).toBe(0);
   // En la mano siguiente hablo un puesto antes.
   await live.getByRole("button", { name: "Otra mano" }).click();
   expect(await live.getByRole("group", { name: "Yo" }).getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("CO");
+  await live.getByRole("button", { name: /Posición manual/ }).click();
+  expect(await form.getByLabel("Bote total").inputValue()).toBe("");
+  expect(await form.getByLabel("Mi stack").inputValue()).toBe("");
+  await form.getByRole("button", { name: "Cancelar" }).click();
   await live.getByRole("button", { name: "Salir" }).click();
   expect(await live.count()).toBe(0);
   await page.setViewportSize(usual);

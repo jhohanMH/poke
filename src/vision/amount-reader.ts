@@ -1,10 +1,11 @@
 import type { Pixels, Tile } from "./atlas";
 import { InkMap, TemplateSet, type Blob } from "./glyph";
 
-export type TextColour = "yellow" | "white";
+export type TextColour = "yellow" | "white" | "button";
 
 const IS_TEXT: Record<TextColour, (r: number, g: number, b: number) => boolean> = {
   yellow: (r, g, b) => r > 150 && g > 135 && b < 0.55 * g,
+  button: (r, g, b) => Math.min(r, g, b) > 208,
   white: (r, g, b) => Math.min(r, g, b) > 150,
 };
 
@@ -47,14 +48,53 @@ export function parseAmount(text: string): number | null {
   return Math.round(Number(text.replace(/[$,KM]/g, "")) * unit * 100) / 100;
 }
 
+export interface AmountReading {
+  value: number | null;
+  /** Parecido del carácter menos seguro, no una probabilidad calibrada. */
+  confidence: number;
+}
+
+const UNKNOWN: AmountReading = { value: null, confidence: 0 };
+
+/** Pasar tiene una flecha blanca. Exigir los dos trazos y su posición evita
+ * confundir texto ausente o recortado con una acción gratuita. */
+function checkArrow(px: Pixels, tile: Tile): number {
+  ink.threshold(px, tile, IS_TEXT.button);
+  const blobs = ink.blobs(8);
+  if (blobs.length !== 1) return 0;
+  const { x0, x1, y0, y1, label } = blobs[0];
+  const h = y1 - y0;
+  if (h < 40 || h > 50 || x1 - x0 < 22 || x1 - x0 > 31 ||
+      Math.abs(x1 + x0 - tile.width) > 16 || Math.abs(y1 + y0 - tile.height) > 14) return 0;
+  let matches = 0;
+  for (let y = y0; y < y1; y++) {
+    let n = 0, sum = 0;
+    for (let x = x0; x < x1; x++) {
+      if (ink.labels[y * tile.width + x] === label) { n++; sum += x; }
+    }
+    const expected = x0 + 2 + 0.85 * Math.min(y - y0, y1 - y - 1);
+    if (n >= 3 && n <= 15 && Math.abs(sum / n - expected) <= 3) matches++;
+  }
+  return matches / h;
+}
+
 export class AmountReader {
   private readonly digits: TemplateSet;
-  constructor(templates: Record<string, string>) {
-    this.digits = new TemplateSet(templates);
+  constructor(templates: Record<string, string>, variants?: Record<string, string[]>) {
+    this.digits = new TemplateSet(templates, variants);
   }
 
   read(px: Pixels, tile: Tile, colour: TextColour): number | null {
+    return this.readScored(px, tile, colour).value;
+  }
+
+  readScored(px: Pixels, tile: Tile, colour: TextColour): AmountReading {
+    if (colour === "button") {
+      const confidence = checkArrow(px, tile);
+      if (confidence > 0) return { value: 0, confidence };
+    }
     let text = "";
+    let confidence = 1;
     for (const { glyph, mark } of splitAmount(px, tile, colour)) {
       if (mark) {
         text += mark;
@@ -62,9 +102,11 @@ export class AmountReader {
       }
       const m = this.digits.match(glyph);
       // Un parecido algo menor vale si ningún otro carácter se le acerca.
-      if (!(m.score >= 0.8 && m.margin >= 0.03) && !(m.score >= 0.72 && m.margin >= 0.2)) return null;
+      if (!(m.score >= 0.8 && m.margin >= 0.03) && !(m.score >= 0.72 && m.margin >= 0.2)) return UNKNOWN;
+      confidence = Math.min(confidence, m.score);
       text += m.label;
     }
-    return parseAmount(text);
+    const value = parseAmount(text);
+    return value === null || !Number.isFinite(value) ? UNKNOWN : { value, confidence };
   }
 }
