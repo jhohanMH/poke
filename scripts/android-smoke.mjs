@@ -69,7 +69,7 @@ async function acceptProjection() {
   throw Error("No se confirmó MediaProjection");
 }
 
-assert.equal(shell("getprop", "ro.kernel.qemu"), "1");
+assert.equal(shell("getprop", "ro.boot.qemu") || shell("getprop", "ro.kernel.qemu"), "1");
 adb("install", "-r", "app-debug.apk");
 try {
   shell("appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow");
