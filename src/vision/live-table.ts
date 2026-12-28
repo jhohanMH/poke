@@ -131,6 +131,8 @@ export interface LiveTable {
   visibleLevel?: boolean;
   observedCall?: number;
   unmarkedSeats?: Rival[];
+  seatTrace?: string;
+  priceOnly?: boolean;
   inferredPosition?: boolean;
   ring: Ring | null;
   holding: Rival[];
@@ -152,14 +154,58 @@ export interface LiveTable {
   transition?: boolean;
 }
 
-// Solo en el primer turno de una mesa completa sin marca de botón.
-// Las dos ciegas todavía no han actuado y el pago coincide con la BB.
+// En seis plazas la placa C/G dista solo 41 px de la alternativa D/F.
+// Un dorso es una señal más fuerte que tinta aislada en la fila solapada.
+export function resolveRows(input: ReturnType<typeof liveSeat>[]) {
+  const seats = input.slice();
+  if (seats[1].occupied || seats[7].occupied || ![0,2,4,6,8].every(i => seats[i].occupied)) return seats;
+  for (const [real,other] of [[2,3],[6,5]]) {
+    if (seats[real].holding && !seats[other].holding && !seats[other].dealer)
+      seats[other] = {occupied:false,holding:false,dealer:false};
+  }
+  return seats;
+}
+
+// Primer turno sin botón. El máximo menos el pago permite comprobar
+// la aportación propia. Exigir que encaje con el orden de los asientos.
+function sixPosition(s: LiveTable, seats: Rival[], bets: NonNullable<LiveTable["bets"]>, level: Blinds) {
+  const {small,big} = level;
+  const call = s.amounts.call;
+  if (!call || call > s.setupStack! || !s.holding.length ||
+      s.holding.some(r => !seats.includes(r)) ||
+      Object.keys(bets).some(r => !seats.includes(r as Rival))) return;
+  const high = Math.max(...Object.values(bets));
+  const paid = high - call;
+  if (high < big || ![0,small,big].includes(paid)) return;
+  const sb = paid === big ? 5 : paid === small ? 0 : seats.findIndex(r => bets[r] === small)+1;
+  if (!paid && (!sb || sb === 5)) return;
+  const pos = (i:number) => positionAt((i+7-sb)%6,6);
+  const positions: Ring["positions"] = {};
+  let max = big;
+  for (const [i,r] of seats.entries()) {
+    const p = positions[r] = pos(i+1);
+    const v = bets[r];
+    if (p > pos(0)) {
+      const expected = p === 7 ? big : p === 6 ? small : undefined;
+      if (v !== expected || (p >= 6 && !s.holding.includes(r))) return;
+    } else if (v !== undefined) {
+      if (v < big || !s.holding.includes(r)) return;
+      max = Math.max(max,v);
+    } else if (s.holding.includes(r)) return;
+  }
+  if (max !== high) return;
+  s.ring = {me:pos(0),positions};
+  s.inferredPosition = true;
+}
+
 export function recoverPosition(s: LiveTable) {
   const {unmarkedSeats: seats,blinds,bets,holding} = s;
   if (s.ring || !s.turn || s.repeat || s.transition || s.pendingLevel || s.control ||
-      !s.setupStack || !s.visibleLevel || !seats || seats.join("") !== "ABDEFHI" ||
-      !bets || blinds?.format !== "torneo" || blinds.inferred || s.amounts.call !== blinds.big ||
+      !s.setupStack || !s.visibleLevel || !seats ||
+      !bets || blinds?.format !== "torneo" || blinds.inferred ||
       s.rejected.some(r => r.startsWith("apuesta"))) return;
+  if (seats.join("") === "ACEGI") return sixPosition(s,seats,bets,blinds);
+  if (seats.join("") !== "ABDEFHI" || s.amounts.call !== blinds.big) return;
   const small = seats.filter(r => bets[r] === blinds.small);
   if (small.length !== 1) return;
   const sb = seats.indexOf(small[0]);
@@ -207,7 +253,8 @@ export class TableReader {
     const plates = rest.slice(0, n);
     const [button, ...markers] = rest.slice(n, 2*n+1);
     const backs = rest.slice(2*n+1, 3*n+1);
-    const seats = plates.map((plate,i) => liveSeat(plate, backs[i], markers[i]));
+    const rawSeats = plates.map((plate,i) => liveSeat(plate, backs[i], markers[i]));
+    const seats = resolveRows(rawSeats);
     const sides = [41,44].map(i => liveSeat(px[i], px[i+2], px[i+1]));
     const four = design === "four" || (design === "auto" && sides.some(s => s.occupied)
       && !seats.some((s,i) => i !== 4 && s.holding) && !seats[1].occupied && !seats[7].occupied);
@@ -313,7 +360,10 @@ export class TableReader {
       this.lastPrice = "";
       if (turn && !postflop) control = actionControl(px[8]);
     }
-    return { unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
+    const ids = (row: typeof seats) => RIVALS.filter((_,i)=>row[i].occupied).join("");
+    const dealer = (heroDeals ? "0" : "") + RIVALS.filter((_,i)=>seats[i].dealer).join("");
+    const seatTrace = ids(rawSeats) + "/" + ids(seats) + " botón=" + (dealer || "?");
+    return { seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
       blinds:activeOnly ? level : confirmed, turn, control, observedCall, bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

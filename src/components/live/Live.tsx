@@ -265,7 +265,7 @@ export function Live({ onClose }: { onClose: () => void }) {
   const advice = (!android || read) && selected && cards.length === 2 && (now || read?.turn)
     ? preflopAdvice(selected, me, now?.line ?? [], [cards[0], cards[1]], liveRead, android ? draw : undefined) : null;
   const field = android && liveRead && table && !manual && !edit && doubt === null && !advice && !needsLine &&
-    (cards.length === 2 || (group && !adding)) && (!requestKey || custom?.key === requestKey)
+    (cards.length === 2 || ((group || (read?.priceOnly && fixedData.rival === undefined && fixedData.him === undefined && fixedData.me === undefined)) && !adding)) && (!requestKey || custom?.key === requestKey)
     ? fieldAsk(liveRead,cards) : null;
   const fieldKey = field ? JSON.stringify(field) : "";
   const advance = () => {
@@ -393,6 +393,7 @@ export function Live({ onClose }: { onClose: () => void }) {
       error ? "error al cargar" : "stack=" + (read?.setupStack ?? "pendiente"),
     read?.blinds?.inferred ? "nivel=apuestas" : read?.visibleLevel ? "nivel=rótulo" : "",
     read?.inferredPosition ? "posiciónPor=ciegas" : "",
+    read?.turn && read.seatTrace ? "asientos=" + read.seatTrace : "",
     trace,
     field && estimate?.key === fieldKey ? "equidadMs=" + estimate.ms + " fotogramasEquidad=" + estimate.frames : "",
     field && result ? "modelo=" + field.kind + " rivales=" + field.opponents + " precio=" + result.price.toFixed(3) +

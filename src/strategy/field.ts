@@ -30,17 +30,19 @@ export function blindConflict(s: LiveTable) {
 
 /** Comparar únicamente pagar y retirarse en fichas, sin simular futuras subidas. */
 export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
-  if (!s.turn || s.fieldPending || s.pendingLevel || s.transition || !s.ring || !s.holding.length ||
+  if (!s.turn || s.fieldPending || s.pendingLevel || s.transition || !s.holding.length ||
       s.blinds?.format !== "torneo" || ![2,5,6,7].includes(cards.length) ||
       new Set(cards).size !== cards.length || cards.some(c => !Number.isInteger(c) || c < 0 || c >= 52)) return null;
   const hero: [Card,Card] = [cards[0],cards[1]];
   const board = cards.slice(2);
   const {pot,call,stack} = s.amounts;
   if (board.length) {
-    if (!s.multiway || s.holding.length < 2 || s.needsPut || !call || !pot || !stack ||
+    const solo = s.priceOnly && board.length === 3 && s.holding.length === 1 && !s.ring && !s.multiway;
+    if ((!solo && (!s.multiway || s.holding.length < 2)) || s.needsPut || !call || !pot || !stack ||
         call <= 0 || call >= stack || pot <= call || s.holding.some(r => s.amounts[r] === 0)) return null;
     return {hero,board,pot,cost:call,opponents:s.holding.length,kind:"postflop"};
   }
+  if (!s.ring) return null;
   const {big,small} = s.blinds;
   const {me,positions} = s.ring;
   const {bets,setupStack} = s;

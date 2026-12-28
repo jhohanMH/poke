@@ -41,6 +41,8 @@ export class LiveHistory {
   private last?: Decision;
   private start?: Decision;
   private multi = false;
+  private flopStack?: number;
+  private flopRival?: string;
   private preflopTurn = false;
   private away = 0;
   private returned = false;
@@ -61,9 +63,20 @@ export class LiveHistory {
     }
     if (count >= 5 && s.holding.length > 1) this.multi = true;
     s.multiway = this.multi;
-    const price = s.multiway && s.turn && count >= 5
+    // La comparación de precio en el flop no depende del botón. Excluir
+    // segundas aportaciones, cambios de rival y posibles botes laterales.
+    const [r] = s.holding;
+    const stack = s.amounts.stack;
+    s.priceOnly = false;
+    if (count === 5 && s.turn && s.holding.length === 1 && stack && s.setupStack === stack) {
+      this.flopStack ??= stack;
+      this.flopRival ??= r;
+      s.priceOnly = !this.multi && !s.ring && this.flopStack === stack && this.flopRival === r &&
+        s.blinds?.format === "torneo" && (s.amounts[r] ?? 0) > 0;
+    }
+    const price = (s.multiway || s.priceOnly) && s.turn && count >= 5
       ? JSON.stringify([count,s.holding,s.amounts.call,s.amounts.stack,s.amounts.pot,s.blinds]) : "";
-    s.fieldPending = !!s.multiway && (!price || price !== this.fieldPrice);
+    s.fieldPending = !!(s.multiway || s.priceOnly) && (!price || price !== this.fieldPrice);
     this.fieldPrice = price;
     if (!this.multi && this.start?.count === count && s.amounts.stack !== undefined &&
         s.amounts.stack < this.start.stack && s.amounts.call) s.needsPut = true;
