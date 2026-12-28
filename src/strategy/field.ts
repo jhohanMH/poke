@@ -1,6 +1,6 @@
 import { expandClasses } from "@/gto/hand-index";
 import { topRange } from "@/gto/preflop-ranges";
-import { monteCarlo } from "@/worker/equity";
+import { equitySteps } from "@/worker/equity";
 import type { Card } from "@/shared/cards";
 import type { LiveTable, Rival } from "@/vision/live-table";
 
@@ -55,8 +55,13 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   // Solo contar como participantes confirmados a quienes cubren el precio.
   // Un dorso detrás de nosotros no demuestra que ese jugador haya pagado.
   const matched = s.holding.filter(r => (bets[r] ?? 0) >= posted + cost);
-  if (!matched.length || s.holding.some(r => positions[r] === undefined ||
-      (positions[r]! < me && !matched.includes(r)))) return null;
+  if (!matched.length || s.holding.some(r => positions[r] === undefined)) return null;
+  // Una entrada por 1 BB seguida de una subida. Incluir al jugador que aún
+  // puede responder, sin sumar al bote fichas que todavía no ha pagado.
+  const pending = s.holding.filter(r => positions[r]! < me && !matched.includes(r));
+  if (pending.length && (jam || high <= big || matched.length !== 1 ||
+      positions[matched[0]]! >= me || pending.some(r => bets[r] !== big ||
+        positions[r]! >= positions[matched[0]]!))) return null;
   if (high === big && !jam && matched.length < 2) return null;
   if (jam && matched.length > 3) return null;
   if (Object.entries(bets).some(([r,v]) => v >= posted + cost && !matched.includes(r as Rival))) return null;
@@ -64,21 +69,29 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   // antes no confirmados es conservador. No sumar otra vez las ciegas.
   const eligible = Object.values(bets).reduce((sum,v) => sum + Math.min(v,posted+cost),posted);
   if (eligible <= 0) return null;
-  return {hero,board,pot:eligible,cost,opponents:matched.length,
+  return {hero,board,pot:eligible,cost,opponents:matched.length + pending.length,
     kind:jam ? "allin" : high === big ? "limp" : "raised"};
 }
 
 export function fieldDecision(q: FieldAsk) {
+  const job = fieldSteps(q);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  return step.value;
+}
+
+export function* fieldSteps(q: FieldAsk) {
   // Dos hipótesis de rango, no perfiles observados. Un rango más cerrado
   // para quien sube y otro para los que pagan. Semilla fija por escenario.
   const cut = {limp:[.40,.70],raised:[.12,.30],allin:[.06,.18],postflop:[.18,.48]}[q.kind];
   const price = q.cost / (q.pot + q.cost);
-  const samples = cut.map((fraction,i) => {
+  const samples = [];
+  for (const [i,fraction] of cut.entries()) {
     const first = expandClasses(topRange(fraction));
     const other = expandClasses(topRange(q.kind === "allin" ? fraction : Math.min(.9,fraction+.2)));
-    return monteCarlo({hero:q.hero,board:q.board,villains:Array.from({length:q.opponents},(_,j)=>j ? other : first),
-      minSamples:4000,maxSamples:4000,seed:287+i});
-  });
+    samples.push(yield* equitySteps({hero:q.hero,board:q.board,villains:Array.from({length:q.opponents},(_,j)=>j ? other : first),
+      minSamples:4000,maxSamples:4000,seed:287+i}));
+  }
   const low = Math.max(0,Math.min(...samples.map(s=>s.equity-2*s.stdError)));
   const high = Math.min(1,Math.max(...samples.map(s=>s.equity+2*s.stdError)));
   // Margen adicional cuando quedan calles. No confundir equity con EV resuelto.

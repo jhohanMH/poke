@@ -129,6 +129,9 @@ export interface LiveTable {
   changedTable?: boolean;
   pendingLevel?: boolean;
   visibleLevel?: boolean;
+  observedCall?: number;
+  unmarkedSeats?: Rival[];
+  inferredPosition?: boolean;
   ring: Ring | null;
   holding: Rival[];
   amounts: Amounts;
@@ -147,6 +150,30 @@ export interface LiveTable {
   needsPut?: boolean;
   control?: "check" | "allin";
   transition?: boolean;
+}
+
+// Solo en el primer turno de una mesa completa sin marca de botón.
+// Las dos ciegas todavía no han actuado y el pago coincide con la BB.
+export function recoverPosition(s: LiveTable) {
+  const {unmarkedSeats: seats,blinds,bets,holding} = s;
+  if (s.ring || !s.turn || s.repeat || s.transition || s.pendingLevel || s.control ||
+      !s.setupStack || !s.visibleLevel || !seats || seats.join("") !== "ABDEFHI" ||
+      !bets || blinds?.format !== "torneo" || blinds.inferred || s.amounts.call !== blinds.big ||
+      s.rejected.some(r => r.startsWith("apuesta"))) return;
+  const small = seats.filter(r => bets[r] === blinds.small);
+  if (small.length !== 1) return;
+  const sb = seats.indexOf(small[0]);
+  const bb = seats[sb+1];
+  if (!bb || bets[bb] !== blinds.big || !holding.includes(bb) || !holding.includes(small[0])) return;
+  const positions: Ring["positions"] = {};
+  for (const [i,r] of seats.entries()) {
+    positions[r] = positionAt((i+1-sb+8)%8,8);
+    if (i === sb || i === sb+1) continue;
+    if (i < sb && bets[r] !== undefined) return;
+    if (i > sb+1 && (holding.includes(r) ? bets[r] !== blinds.big : bets[r] !== undefined)) return;
+  }
+  s.ring = {me:positionAt((8-sb)%8,8),positions};
+  s.inferredPosition = true;
 }
 
 export class TableReader {
@@ -190,9 +217,12 @@ export class TableReader {
       seats[1] = sides[0];
       seats[7] = sides[1];
     }
-    const ring = readRing(hasDealer(button), seats);
+    const heroDeals = hasDealer(button);
+    const ring = readRing(heroDeals, seats);
+    const unmarkedSeats = !heroDeals && !seats.some(s => s.dealer)
+      ? RIVALS.filter((_,i) => seats[i].occupied) : undefined;
     const holding = RIVALS.filter((_, i) => seats[i].holding);
-    const key = JSON.stringify([ring, holding]);
+    const key = JSON.stringify([ring, holding, unmarkedSeats]);
     const stable = key === this.previous;
     this.previous = key;
     const amounts: Amounts = {};
@@ -251,6 +281,7 @@ export class TableReader {
     }
     const bets: LiveTable["bets"] = {};
     let control: LiveTable["control"];
+    let observedCall: number | undefined;
     if (preflop) {
       control = actionControl(px[8]);
       if (control === "check") amounts.call = 0;
@@ -271,6 +302,7 @@ export class TableReader {
           rejected.push(reason);
         }
       }
+      observedCall = amounts.call;
       const price = JSON.stringify([key,control,amounts,bets]);
       if (price !== this.lastPrice) {
         delete amounts.call;
@@ -281,7 +313,7 @@ export class TableReader {
       this.lastPrice = "";
       if (turn && !postflop) control = actionControl(px[8]);
     }
-    return { ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
-      blinds:activeOnly ? level : confirmed, turn, control, bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
+    return { unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
+      blinds:activeOnly ? level : confirmed, turn, control, observedCall, bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

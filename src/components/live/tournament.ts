@@ -83,7 +83,9 @@ export function customOpen(read: LiveTable, table: PreflopTable): PreflopAsk | n
   const {big,small,ante} = blinds;
   const posted = (p:number) => p === 7 ? big : p === 6 ? small : 0;
   const open = (call + posted(ring.me))/big;
-  if (open <= table.open*1.3 || open > 6 || !liveLine(read,ring.me,{...table,open})) return null;
+  if (open <= table.open*1.3 || open > 6) return null;
+  const actions = liveLine(read,ring.me,{...table,open});
+  if (!actions || actions[0]?.kind !== "raise") return null;
   const entries = Object.entries(ring.positions);
   const stacks = Array<number>(entries.length+1).fill(0);
   const index = (p:number) => p + stacks.length - 8;

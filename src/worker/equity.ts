@@ -172,6 +172,14 @@ function sampler(weights: Float32Array, used: Uint8Array): Sampler {
 }
 
 export function monteCarlo(input: EquityInput): EquityOutput {
+  const job = equitySteps(input);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  return step.value;
+}
+
+// Un único generador conserva la semilla, la muestra y los acumuladores entre fotogramas.
+export function* equitySteps(input: EquityInput): Generator<void, EquityOutput> {
   const { hero, board, villains } = input;
   const minSamples = input.minSamples ?? 10_000;
   const maxSamples = Math.max(minSamples, input.maxSamples ?? 200_000);
@@ -228,10 +236,12 @@ export function monteCarlo(input: EquityInput): EquityOutput {
   let rejected = 0;
   while (n < maxSamples) {
     for (let k = 0; k < 2_000; k++) {
+      if (k % 250 === 0) yield;
       used.set(base);
       // Un choque descarta el reparto entero; repetir solo a un rival sesgaría el resultado.
       while (!dealRanged()) {
         used.set(base);
+        if (rejected % 512 === 511) yield;
         if (++rejected > 5_000_000) throw new RangeError("Los rangos de los rivales son incompatibles");
       }
       for (let p = ranged.length; p < players; p++) {

@@ -72,12 +72,36 @@ export function barMessage(s: BarState) {
     ? s.decision : checking;
 }
 
+// Solo tolerar una ausencia breve de las placas de las ciegas cuando el
+// botón sigue mostrando el mismo pago y nadie anterior ha entrado.
+export function foldContext(s: LiveTable | null, cards: number[]) {
+  if (!s?.turn || !s.ring || !s.blinds || s.transition || s.repeat || s.control ||
+      s.pendingLevel || cards.length !== 2 || !s.setupStack || s.ring.me >= 6 ||
+      s.observedCall !== s.blinds.big || s.blinds.format !== "torneo") return "";
+  const {positions,me} = s.ring;
+  if (s.holding.some(r => (positions[r] ?? -1) < me)) return "";
+  for (const [seat,amount] of Object.entries(s.bets ?? {})) {
+    const p = positions[seat as LiveTable["holding"][number]];
+    if (p === 6 ? amount !== s.blinds.small : p !== 7 || amount !== s.blinds.big) return "";
+  }
+  if (s.rejected.some(r => r.startsWith("apuesta") &&
+      ![6,7].includes(positions[r[7] as LiveTable["holding"][number]] ?? -1))) return "";
+  return JSON.stringify([cards,s.ring,s.blinds,s.setupStack]);
+}
+
 export class BarUpdates {
   private last = "";
   private absentSince?: number;
   private checkingSince?: number;
 
-  next(text: string, ms: number) {
+  private fold = "";
+  private confirmedAt = 0;
+
+  next(text: string, ms: number, context = "") {
+    if (text === checking && context && context === this.fold &&
+        this.last === "Retirarse" && ms - this.confirmedAt <= 425) return;
+    this.fold = text === "Retirarse" ? context : "";
+    if (this.fold) this.confirmedAt = ms;
     if (text === checking) {
       this.checkingSince ??= ms;
       if (ms - this.checkingSince >= 1500) text = "Sin consejo · Decide tú";

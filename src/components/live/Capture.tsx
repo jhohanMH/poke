@@ -9,7 +9,7 @@ import { HandTracker, doubtful, SURE } from "@/vision/hand-tracker";
 import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 import { TableIdentity } from "@/vision/table-id";
 import { readBlinds } from "@/vision/blinds";
-import { compactTiles, compactIndex, defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
+import { compactTiles, compactIndex, recoverPosition, defaultZones, DESIGNS, type Design, LIVE_ZONES, TableReader, type LiveTable } from "@/vision/live-table";
 import { BarUpdates, RejectionLog } from "./messages";
 import { LiveHistory } from "./history";
 import { Stabilizer } from "@/vision/stabilizer";
@@ -130,6 +130,7 @@ export class LiveReader {
     const verify = inferLevel && !unsettled && !postflop && ready === 2 &&
       observedRing && JSON.stringify(observedRing) === JSON.stringify(table.ring);
     this.seats.reconcile(table, verify ? ready : 0);
+    if (inferLevel && !unsettled && !postflop && ready === 2) recoverPosition(table);
     return { slots, table };
   }
 
@@ -188,7 +189,7 @@ function savedZones(design: Design) {
   return defaults;
 }
 
-export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string, inferLevel = true) {
+export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string, inferLevel = true, advance?: () => void, context = "") {
   const [design, setDesign] = useState<Design>(() => typeof window === "undefined" ? "auto" : savedDesign());
   const [zones, setZones] = useState(() => savedZones(design));
   const rejections = useRef(new RejectionLog());
@@ -211,6 +212,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
   const [edit, setEdit] = useState(false);
   const onLost = useEffectEvent(invalidate);
   const onRead = useEffectEvent(receive);
+  const onFrame = useEffectEvent(() => advance?.());
 
   const start = useCallback(async () => {
     setStatus("starting");
@@ -237,6 +239,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
         const { slots, table } = decode(reader, { crops, id: String(at) });
         // El WebView oculto puede dejar de pintar. Confirmar el lote sin esperar al repintado.
         flushSync(() => onRead(slots, table));
+        onFrame();
         return true;
       } catch {
         flushSync(onLost);
@@ -283,7 +286,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
       bar.current = new BarUpdates();
       return;
     }
-    const message = bar.current.next(text, performance.now());
+    const message = bar.current.next(text, performance.now(), context);
     if (message) void native.update({ text:message });
   });
   useEffect(() => {
