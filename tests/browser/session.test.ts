@@ -62,7 +62,9 @@ it("al revisar la grabación guarda lo recomendado y lo jugado, y deja repetir l
   // La demostración como si fuera una grabación mía, dentro de una sesión en la que marqué la primera mano.
   const file = join(mkdtempSync(join(tmpdir(), "apex-")), "partida.mp4");
   copyFileSync("public/demo/demo.mp4", file);
-  const end = Math.round(Date.now() / 1000) - 3600;
+  // Las páginas del contexto comparten el reloj de Playwright. Un archivo del
+  // futuro se recorta a la hora del navegador al importar la grabación.
+  const end = Math.round(await page.evaluate(() => Date.now()) / 1000) - 3600;
   utimesSync(file, end, end);
   expect(statSync(file).mtimeMs).toBe(end * 1000);
   const start = end * 1000 - 32_633;
