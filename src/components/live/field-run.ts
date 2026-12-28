@@ -20,13 +20,11 @@ export class FieldRun {
     if (!this.job) return;
     const frames = ++this.frames;
     try {
-      do {
-        const next = this.job.next();
-        if (next.done) {
-          this.job = undefined;
-          return {key,frames,ms:Math.round(now()-this.start),result:next.value};
-        }
-      } while (now()-at < 14);
+      const next = this.job.next();
+      if (next.done) {
+        this.job = undefined;
+        return {key,frames,ms:Math.round(now()-this.start),result:next.value};
+      }
     } catch {
       this.job = undefined;
       return {key,frames,ms:Math.round(now()-this.start),result:null};

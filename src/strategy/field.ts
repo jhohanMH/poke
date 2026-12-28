@@ -1,6 +1,6 @@
 import { expandClasses } from "@/gto/hand-index";
 import { topRange } from "@/gto/preflop-ranges";
-import { equitySteps } from "@/worker/equity";
+import { monteCarlo } from "@/worker/equity";
 import type { Card } from "@/shared/cards";
 import type { LiveTable, Rival } from "@/vision/live-table";
 
@@ -89,7 +89,8 @@ export function* fieldSteps(q: FieldAsk) {
   for (const [i,fraction] of cut.entries()) {
     const first = expandClasses(topRange(fraction));
     const other = expandClasses(topRange(q.kind === "allin" ? fraction : Math.min(.9,fraction+.2)));
-    samples.push(yield* equitySteps({hero:q.hero,board:q.board,villains:Array.from({length:q.opponents},(_,j)=>j ? other : first),
+    if (i > 0) yield;
+    samples.push(monteCarlo({hero:q.hero,board:q.board,villains:Array.from({length:q.opponents},(_,j)=>j ? other : first),
       minSamples:4000,maxSamples:4000,seed:287+i}));
   }
   const low = Math.max(0,Math.min(...samples.map(s=>s.equity-2*s.stdError)));

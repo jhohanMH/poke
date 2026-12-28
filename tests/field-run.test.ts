@@ -43,7 +43,8 @@ test("abandonar trabajo incompleto ante cambio de pago, cartas o fin de turno",(
   let ms=0;
   const now=()=>ms+=15;
   for (const job of [jobs[0],{...jobs[0],cost:2400},null,jobs[1]]) expect(run.advance(job,now)).toBeUndefined();
-  expect(run.advance(jobs[2],()=>0)?.result).toEqual(fieldDecision(jobs[2]));
+  expect(run.advance(jobs[2],now)).toBeUndefined();
+  expect(run.advance(jobs[2],now)?.result).toEqual(fieldDecision(jobs[2]));
 });
 
 test("08:05:14 un parpadeo de la BB no retira el fold, pero sí un precio nuevo",()=>{
