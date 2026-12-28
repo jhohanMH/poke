@@ -1,3 +1,4 @@
+import { fieldDecision } from "./field";
 import { solvePreflop } from "@/gto/preflop-solver";
 import { solveTable } from "@/gto/table-push-fold";
 import { openArms } from "@/solver/arms";
@@ -5,7 +6,6 @@ import { Aborted, type Arm } from "@/solver/solve";
 import { Thinker } from "@/solver/thinker";
 import { analyseSpot } from "./analyse-spot";
 import { runStrategyBenchmark } from "./benchmark";
-import type { Move } from "./betting";
 import { closings, planFrom } from "./plan";
 import type { LiveAnswer, LiveAsk, SpotQuery, StrategyRequest, StrategyResponse, StrategyStep } from "./protocol";
 import { rangeWeights } from "./ranges";
@@ -36,11 +36,12 @@ async function studySpot({ notes, ranges, unit, ...spot }: SpotQuery, options: L
 }
 
 /** La calle entera de una vez: lo que haría yo primero y después de cada cosa que pueda hacer él. */
-async function planLive({ line, ranges, ...ask }: LiveAsk, options: LineOptions, first?: LiveAnswer): Promise<LiveAnswer> {
-  // Si hablo después, se supone que pasa: así mi decisión se estudia con todos sus tamaños. Sus apuestas siguen en el árbol.
-  const now: Move[] = ask.seat === 1 ? [{ kind: "check", to: 0, allIn: false }] : [];
-  const { solution, stack, rarest } = await readLine({ ...ask, from: 3, beliefs: stranger(), ranges: [rangeWeights(ranges[0]), rangeWeights(ranges[1])], line: [...line, now] }, thinker, { progress, ...options });
-  return { plan: planFrom(solution, ask.seat, ask.hero, first?.plan), closings: closings(solution, stack), rarest };
+async function planLive({ line, current, ranges, ...ask }: LiveAsk, options: LineOptions, first?: LiveAnswer): Promise<LiveAnswer> {
+  const { solution, stack, rarest, node } = await readLine({ ...ask, from: 3, beliefs: stranger(), ranges: [rangeWeights(ranges[0]), rangeWeights(ranges[1])], line: [...line, current] }, thinker, { progress, ...options });
+  if (node === null) throw Error("La calle ya terminó");
+  const endings = closings(solution, stack).filter(c => current.every((m, i) =>
+    c.line[i]?.kind === m.kind && Math.abs(c.line[i].to - m.to) < 1e-6));
+  return { plan: planFrom(solution, ask.seat, ask.hero, first?.plan, node), closings: endings, rarest };
 }
 
 /** Enseña la mesa y, si me toca, estudia la decisión mientras se piensa. */
@@ -89,6 +90,9 @@ async function answer(data: Exclude<StrategyRequest, { type: "abort" | "warm" }>
       }
       case "table":
         post({ type: "table", id: data.id, solution: solveTable(data.table), elapsedMs: performance.now() - began });
+        return;
+      case "field":
+        post({type:"field",id:data.id,result:fieldDecision(data.ask)});
         return;
       case "preflop":
         post({ type: "preflop", id: data.id, table: await solvePreflop(data.table, (done) => progress({ label: "mesa", done })), elapsedMs: performance.now() - began });

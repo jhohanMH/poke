@@ -1,0 +1,86 @@
+import type { Move } from "@/strategy/betting";
+import type { LiveTable, Rival } from "@/vision/live-table";
+
+type Decision = {
+  count: number; me: number; him: number; rival: Rival; blind: number;
+  pot: number; call: number; stack: number; opponent: number;
+};
+
+function observed(s: LiveTable, count: number): Decision | null {
+  const { pot, call, stack } = s.amounts;
+  const [rival] = s.holding;
+  const opponent = s.amounts[rival];
+  const him = s.ring?.positions[rival];
+  if (!s.turn || !s.ring || !s.blinds || s.holding.length !== 1 || him === undefined ||
+      pot === undefined || call === undefined || stack === undefined || opponent === undefined ||
+      stack <= call || opponent <= 0 || pot <= call) return null;
+  return { count, me:s.ring.me, him, rival, blind:s.blinds.big, pot, call, stack, opponent };
+}
+
+const equal = (a: number, b: number) => Math.abs(a - b) < 1e-7;
+const check: Move = { kind:"check", to:0, allIn:false };
+
+/** Solo dos jugadores, mismos puestos y contabilidad exacta, sin redondear fichas.
+ * El nuevo total ya incluye cualquier apuesta pendiente de la nueva ronda. */
+function closing(a: Decision, b: Decision): Move[] | undefined {
+  if (b.count !== a.count + 1 || a.me !== b.me || a.him !== b.him || a.rival !== b.rival ||
+      a.blind !== b.blind || !equal(a.stack - a.call, b.stack) ||
+      !equal(a.opponent, b.opponent + b.call) || !equal(a.pot + a.call, b.pot - b.call)) return;
+  if (!a.call) return [check, check];
+  const to = a.call / a.blind;
+  const first = (a.me + 2) % 8 < (a.him + 2) % 8;
+  return [...(first ? [check] : []), { kind:"bet", to, allIn:false }, { kind:"call", to, allIn:false }];
+}
+
+/** Una instancia por reparto. Nunca deduce las acciones a partir de una sugerencia. */
+export class LiveHistory {
+  private candidate = "";
+  private fieldPrice = "";
+  private ring?: LiveTable["ring"];
+  private completed: Partial<Record<number, Move[]>> = {};
+  private last?: Decision;
+  private start?: Decision;
+  private multi = false;
+  private preflopTurn = false;
+  private away = 0;
+  private returned = false;
+
+  observe(s: LiveTable, count: number) {
+    // La posición no cambia durante una mano, aunque se vacíe un asiento.
+    if (count >= 2 && s.blinds) {
+      this.ring ??= s.ring;
+      if (this.ring && s.holding.every(r => this.ring?.positions[r] !== undefined)) s.ring = this.ring;
+    }
+    if (count === 2) {
+      if (s.turn) {
+        if (this.preflopTurn && this.away >= 4) this.returned = true;
+        this.preflopTurn = true;
+        this.away = 0;
+      } else this.away++;
+      s.repeat = this.returned;
+    }
+    if (count >= 5 && s.holding.length > 1) this.multi = true;
+    s.multiway = this.multi;
+    const price = s.multiway && s.turn && count >= 5
+      ? JSON.stringify([count,s.holding,s.amounts.call,s.amounts.stack,s.amounts.pot,s.blinds]) : "";
+    s.fieldPending = !!s.multiway && (!price || price !== this.fieldPrice);
+    this.fieldPrice = price;
+    if (!this.multi && this.start?.count === count && s.amounts.stack !== undefined &&
+        s.amounts.stack < this.start.stack && s.amounts.call) s.needsPut = true;
+    const d = count >= 5 && !this.multi ? observed(s, count) : null;
+    const key = JSON.stringify(d);
+    const stable = key === this.candidate;
+    this.candidate = key;
+    if (!d || !stable) return;
+    if (this.last && d.count === this.last.count + 1 && this.start &&
+        this.start.stack === this.last.stack && this.start.rival === this.last.rival &&
+        (this.start.call === 0 || this.start.call === this.last.call) &&
+        equal(this.start.pot - this.start.call, this.last.pot - this.last.call)) {
+      const line = closing(this.last, d);
+      if (line) this.completed = { ...this.completed, [this.last.count]: line };
+    }
+    if (!this.start || this.start.count !== count) this.start = d;
+    this.last = d;
+    s.closings = this.completed;
+  }
+}

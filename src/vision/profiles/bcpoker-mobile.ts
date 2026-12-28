@@ -50,9 +50,8 @@ const spots: readonly SeatSpot[] = [
 ];
 
 /**
- * App de Android en vertical, grabada a 1080x2340 el 25-12-2026. Solo para grabaciones de
- * manos terminadas. Otras resoluciones con la misma proporción se escalan; otra proporción
- * no está comprobada y se rechaza.
+ * App de Android en vertical, grabada a 1080x2340 el 25-12-2026. Las grabaciones con la
+ * misma proporción se escalan. En Android las zonas se pueden ajustar a la pantalla.
  */
 export const BCPOKER_MOBILE = {
   id: "bcpoker-mobile-2026-12",
@@ -68,6 +67,7 @@ export const BCPOKER_MOBILE = {
     pot: pixels(400, 898, 320, 48),
     stack: pixels(460, 1985, 160, 48),
   } satisfies RoiMap,
+  call: pixels(696, 1819, 120, 58),
   frame: FRAME,
   strips,
   spots,

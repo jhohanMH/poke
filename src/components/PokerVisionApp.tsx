@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { current, sessions, sessionsOnServer, subscribeSessions } from "@/sessions/store";
 import { Coach } from "./Coach";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { InstallButton } from "./InstallButton";
 import { Leaks } from "./leaks/Leaks";
+import { resumeCapture } from "./live/Capture";
 import { Live } from "./live/Live";
 import { Meter, useDiagnostics } from "./Meter";
 import { MyTable } from "./preflop/MyTable";
@@ -44,6 +45,9 @@ export function PokerVisionApp() {
   const [preflop, setPreflop] = useState<"tables" | "drill" | "mine" | "shove">("tables");
   const [shove, setShove] = useState<"pair" | "table">("pair");
   const [live, setLive] = useState(false);
+  useEffect(() => {
+    void resumeCapture().then(resume => { if (resume) setLive(true); });
+  }, []);
   const [review, setReview] = useState<"leaks" | "sessions">("leaks");
   const session = current(useSyncExternalStore(subscribeSessions, sessions, sessionsOnServer));
   const shortcut = useSyncExternalStore(never, byShortcut, () => false);

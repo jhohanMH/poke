@@ -41,7 +41,7 @@ const sameMove = (a: Move | null, b: Move | null) => a?.kind === b?.kind && Math
  * `first` es lo que dije antes de terminar la cuenta. Si aquello vale lo mismo que lo mejor, se mantiene:
  * cambiar de orden por una diferencia que no existe solo confunde.
  */
-export function planFrom(s: Solution, seat: 0 | 1, hero: readonly [Card, Card], first: readonly PlanStep[] = []): PlanStep[] {
+export function planFrom(s: Solution, seat: 0 | 1, hero: readonly [Card, Card], first: readonly PlanStep[] = [], node?: number): PlanStep[] {
   const combo = comboIndex(hero[0], hero[1]);
   const at = (node: number, after: Move | null, earlier: readonly PlanStep[]): PlanStep[] => {
     const d = s.decisions.get(node);
@@ -66,6 +66,7 @@ export function planFrom(s: Solution, seat: 0 | 1, hero: readonly [Card, Card], 
     const d = s.decisions.get(node);
     return !d || d.player === seat ? [] : d.moves.flatMap((m, k) => (m.kind === "fold" ? [] : at(d.next[k], m, earlier)));
   };
+  if (node !== undefined) return at(node, null, first);
   return seat === 0 ? at(0, null, first) : his(0, first);
 }
 
