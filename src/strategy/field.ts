@@ -13,7 +13,7 @@ export interface FieldAsk {
   kind: "limp" | "raised" | "allin" | "postflop";
 }
 
-// No actualizar el nivel a partir de apuestas. Una pareja de ciegas incompatible
+// Tras contrastar el nivel en TableReader, una pareja de ciegas incompatible
 // impide usar la tabla anterior aunque el tamaño de apertura esté en tolerancia.
 export function blindConflict(s: LiveTable) {
   if (!s.blinds || !s.bets || !s.ring) return false;

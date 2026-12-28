@@ -1,3 +1,4 @@
+import { PostedLevel } from "./posted-level";
 import { positionAt } from "@/gto/preflop-video";
 import { SLOTS } from "@/shared/cards";
 import type { Move } from "@/strategy/betting";
@@ -157,7 +158,18 @@ export class TableReader {
   private level?: Blinds;
   private lastPrice = "";
 
+  private posted = new PostedLevel();
+
+  reconcile(s: LiveTable, count: number) {
+    const next = this.posted.observe(s,count);
+    if (!next) return;
+    this.level = s.blinds = next;
+    s.depth = s.setupStack! / next.big;
+    this.posted = new PostedLevel();
+  }
+
   newHand() {
+    this.posted = new PostedLevel();
     this.previous = this.lastPrice = this.lastBlinds = "";
     this.lastStack = undefined;
   }
@@ -250,7 +262,7 @@ export class TableReader {
         }
         const index = four && i === 1 ? 56 : four && i === 7 ? 57 : 47+i;
         const tile = px[index];
-        const result = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"white",SURE);
+        const result = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"white",SURE,level?.format === "torneo");
         const value = accepted(r,result);
         if (value !== undefined && value > 0) bets[r] = value;
         else if (result.raw) {

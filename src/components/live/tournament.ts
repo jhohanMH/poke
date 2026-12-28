@@ -78,7 +78,7 @@ export function liveLine(read: LiveTable, me: number, table: PreflopTable): Pref
  * conocen los stacks iniciales. El motor usa índices contiguos desde cero. */
 export function customOpen(read: LiveTable, table: PreflopTable): PreflopAsk | null {
   const {ring,blinds,bets,setupStack,amounts:{call}} = read;
-  if (!ring || !blinds || !bets || !setupStack || !call || !read.turn ||
+  if (!ring || !blinds || blinds.inferred || !bets || !setupStack || !call || !read.turn ||
       read.repeat || read.transition || read.pendingLevel || read.control) return null;
   const {big,small,ante} = blinds;
   const posted = (p:number) => p === 7 ? big : p === 6 ? small : 0;

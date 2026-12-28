@@ -7,6 +7,7 @@ export interface Blinds {
   small: number;
   big: number;
   ante: number;
+  inferred?: boolean;
   format: "cash" | "torneo";
 }
 
@@ -14,9 +15,10 @@ export function parseBlinds(text: string): Blinds | null {
   // En los niveles altos del torneo el separador de millares también
   // llega como punto cuando el lector solo distingue una marca pequeña.
   if (/^ciega actual:/i.test(text.trim())) {
-    text = text.replace(/\d+(?:[.,]\d+)+/g, n =>
+    text = text.trim().replace(/\d+(?:[.,]\d+)+/g, n =>
       /^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(n) ? n.replace(/[.,]/g,"") : n);
   }
+  if (/^ciega actual:/i.test(text) && /[.,]/.test(text)) return null;
   const m = /^ciega( actual)?:\s*\$?(\d+(?:[.,]\d+)?)\s*\/\s*\$?(\d+(?:[.,]\d+)?)(?:\s*\((\d+)\))?$/i.exec(text.trim());
   if (!m) return null;
   const small = Number(m[2].replace(",", "."));
@@ -50,7 +52,7 @@ export function blindGlyphs({ data, width, height }: Pixels) {
   if (letters.length !== 5 && letters.length !== 11) return null;
   return {
     tournament: letters.length === 11,
-    parts: blobs.slice(colon+1).map(b => ({ glyph: ink.glyph([b]), dot: b.y1-b.y0 < 9 })),
+    parts: blobs.slice(colon+1).map(b => ({ glyph: ink.glyph([b]), dot: b.y1-b.y0 < 9 || (letters.length === 11 && b.y1-b.y0 <= 13 && b.x1-b.x0 <= 9 && b.y0 >= height/2) })),
   };
 }
 

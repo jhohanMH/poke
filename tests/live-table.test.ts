@@ -250,3 +250,23 @@ test("el fieltro verde no activa el botón gris central", () => {
   for(let p=0;p<248*60;p++) data.set(p%248 > 190 ? [155,155,155] : [30,155,93],4*p);
   expect(myTurn({data,width:248,height:60})).toBe(false);
 });
+
+test("el nivel por apuestas sobrevive al reparto y cede al rótulo confirmado", () => {
+  const reader = new TableReader(), px = sample(6);
+  const mock = vi.spyOn(blindReader,"readBlinds").mockReturnValue(null);
+  const read = () => reader.read(px,false,"auto",false,true);
+  try {
+    const state: LiveTable = {
+      turn:true, rejected:[], holding:["B","D"], ring:{me:5,positions:{B:6,D:7}},
+      bets:{B:1200,D:2400}, amounts:{call:2400}, setupStack:60460,
+      blinds:parseBlinds("Ciega actual: 400/800(100)")!
+    };
+    reader.reconcile({...state},2);
+    reader.reconcile({...state},2);
+    reader.newHand();
+    expect(read().blinds).toMatchObject({big:2400,inferred:true});
+    mock.mockReturnValue(parseBlinds("Ciega actual: 1.600/3.200(400)"));
+    expect(read().pendingLevel).toBe(true);
+    expect(read().blinds).toEqual({big:3200,small:1600,ante:400,format:"torneo"});
+  } finally { mock.mockRestore(); }
+});

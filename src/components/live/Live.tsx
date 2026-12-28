@@ -295,7 +295,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     setRead(snapshot);
     if (snapshot?.blinds) {
       const next = snapshot.blinds;
-      const changed = level?.big !== next.big || level.small !== next.small || level.ante !== next.ante || level.format !== next.format;
+      const changed = level?.big !== next.big || level.small !== next.small || level.ante !== next.ante || level.format !== next.format || level.inferred !== next.inferred;
       if (changed) {
         if (level && fixedData.amounts.blind !== undefined) {
           const amounts = {...fixedData.amounts};
@@ -395,12 +395,13 @@ export function Live({ onClose }: { onClose: () => void }) {
     manual ? "manual" : "auto", "BB=" + (data.amounts.blind ?? "pendiente"),
     table ? "tabla=" + table.id : loading ? "cargando=" + loading :
       error ? "error al cargar" : "stack=" + (read?.setupStack ?? "pendiente"),
+    read?.blinds?.inferred ? "nivel=apuestas" : read?.visibleLevel ? "nivel=rótulo" : "",
     trace,
     field && result ? "modelo=" + field.kind + " rivales=" + field.opponents + " precio=" + result.price.toFixed(3) +
       " equidad=" + result.low.toFixed(3) + "-" + result.high.toFixed(3) : "",
     read?.turn && read.ring ? "puestos=" + JSON.stringify(read.ring.positions) : "",
   ].filter(Boolean).join(" ");
-  const { controls, gate } = useCapture(receive, output, () => setRead(null), !table && !manual, config);
+  const { controls, gate } = useCapture(receive, output, () => setRead(null), !table && !manual, config, !manual && !fixedData.amounts.blind && !edit);
   const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Modo en vivo" className="fixed inset-0 z-20 flex h-dvh flex-col gap-2 overflow-hidden bg-felt px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">

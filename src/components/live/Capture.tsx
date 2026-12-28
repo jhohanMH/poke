@@ -54,7 +54,7 @@ export class LiveReader {
   private board = false;
   private hero = false;
 
-  decode({ crops, id }: Frame, design: Design = "auto", setup = false) {
+  decode({ crops, id }: Frame, design: Design = "auto", setup = false, inferLevel = true) {
     if (crops.length !== LIVE_ZONES.length) throw Error("Faltan recortes");
     const tiles = crops.map((encoded, i) => {
       const { w, h } = LIVE_ZONES[i];
@@ -76,10 +76,10 @@ export class LiveReader {
       return { width: w, height: h, data };
     });
     this.previous = tiles;
-    return this.observe(tiles, Number(id), design, setup);
+    return this.observe(tiles, Number(id), design, setup, inferLevel);
   }
 
-  observe(tiles: Pixels[], ms: number, design: Design = "auto", setup = false) {
+  observe(tiles: Pixels[], ms: number, design: Design = "auto", setup = false, inferLevel = true) {
     const alt = compactTiles(tiles);
     const normalBlind = readBlinds(tiles[39]);
     const altBlind = design === "auto" && !normalBlind ? readBlinds(alt[39]) : null;
@@ -124,7 +124,12 @@ export class LiveReader {
     const unsettled = readings.some((r,i) => i >= ready && r.present);
     this.pendingSince = unsettled ? this.pendingSince ?? ms : undefined;
     table.transition = this.pendingSince !== undefined && ms - this.pendingSince < 2500;
+    const observedRing = table.ring;
     this.history.observe(table, unsettled ? 0 : ready);
+    // La memoria de la mano puede suplir un botón oculto, pero no validar un nivel nuevo.
+    const verify = inferLevel && !unsettled && !postflop && ready === 2 &&
+      observedRing && JSON.stringify(observedRing) === JSON.stringify(table.ring);
+    this.seats.reconcile(table, verify ? ready : 0);
     return { slots, table };
   }
 
@@ -183,12 +188,12 @@ function savedZones(design: Design) {
   return defaults;
 }
 
-export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string) {
+export function useCapture(receive: (result: Observation, table: LiveTable | null) => void, text: string, invalidate: () => void, setup: boolean, config: string, inferLevel = true) {
   const [design, setDesign] = useState<Design>(() => typeof window === "undefined" ? "auto" : savedDesign());
   const [zones, setZones] = useState(() => savedZones(design));
   const rejections = useRef(new RejectionLog());
   const decode = useEffectEvent((reader: LiveReader, frame: Frame) => {
-    const result = reader.decode(frame, design, setup);
+    const result = reader.decode(frame, design, setup, inferLevel);
     const details = result.table?.failures?.map(({index, reason, raw}) => {
       const z = zones[index];
       const box = [z.x*1080,z.y*2340,z.width*1080,z.height*2340].map(Math.round).join(",");
