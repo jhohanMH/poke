@@ -49,6 +49,15 @@ for (const [video, file] of Object.entries(files)) {
   for (const w of mine) {
     const at = `${video}@${w.t}`;
     const got: Table = reader.read(await frame(file, w.t));
+    // En cámara también se puntúan los campos omitidos si no se reconoce la mesa.
+    if (video === "v3") {
+      mark(at, "layout", "bcpoker-cash-4", got.layout);
+      got.seat_stack = {1:null,2:null,3:null,...got.seat_stack};
+      got.clock = {1:null,2:null,3:null,...got.clock};
+      got.bet_seat = {0:null,1:null,2:null,3:null,...got.bet_seat};
+      if (!got.hero_cards.length) got.hero_cards = [null,null];
+      if (!got.board.length) got.board = [null,null,null,null,null];
+    }
     seen.set(got.layout ?? "desconocido", (seen.get(got.layout ?? "desconocido") ?? 0) + 1);
     mark(at, "pot", n(w.pot), got.pot);
     mark(at, "hero_stack", n(w.hero_stack), got.hero_stack);

@@ -30,7 +30,7 @@ export interface Table {
   blinds: { small: number; big: number; ante: number | null } | null;
 }
 
-export const LAYOUTS = ["bcpoker-torneo-8", "bcpoker-cash-6"].map(
+export const LAYOUTS = ["bcpoker-torneo-8", "bcpoker-cash-6", "bcpoker-cash-4"].map(
   (id) => JSON.parse(readFileSync(new URL(`./${id}.json`, import.meta.url), "utf8")) as Layout,
 );
 const amounts = new AmountReader(BCPOKER_MOBILE.digits);
@@ -108,12 +108,86 @@ function blinds(px: Pixels, box: Box): Table["blinds"] {
   return { small: Number(m[1]), big: Number(m[2]), ante: m[3] ? Number(m[3]) : null };
 }
 
+// La cámara exterior mueve la mesa. Localizar las placas por el contraste de
+// sus dos extremos oscuros con el texto blanco y el tapete fuera de la placa.
+function camera(px: Pixels, l: Layout, empty: Table): Table | null {
+  const green: Test = (r, g, b) => g > r + 24 && g > b && g > 100;
+  const warm: Test = (r, g, b) => r > b + 22 && r > g && g > 45;
+  if (share(px, [300, 700, 420, 860], green) < 0.28 ||
+      share(px, [0, 0, 1080, 100], warm) + share(px, [995, 50, 85, 2100], warm) < 0.15) return null;
+  const box = (name: string) => l.elementos.find(e => e.nombre === name)!.caja_px;
+  function plate(name: string, dx: number, dy: number) {
+    const [left, top, w, h] = box(name);
+    let best = 0, cx = 0, cy = 0;
+    const value = (x: number, y: number) => px.data[4 * (y * px.width + x) + 1];
+    for (let y = top + h/2 - dy; y <= top + h/2 + dy; y += 3) {
+      for (let x = Math.max(65, left + w/2 - dx); x <= Math.min(1014, left + w/2 + dx); x += 3) {
+        if (value(x-44,y) > 125 || value(x+44,y) > 125) continue;
+        let score = 0;
+        if (name === "hero_stack" && value(x-35,y-40)>205 && value(x+35,y-40)>205) continue;
+        if (value(x-48,y-29)>210 && value(x+48,y-29)>210) continue;
+        if ([ -21,-12,12,21 ].filter(k=>value(x+k,y)>165).length < 2) continue;
+        if (value(x-36,y-12)>145 || value(x+36,y+12)>145 || value(x,y+20)>155) continue;
+        if (name === "seat_stack_2" && !green(...at(px,x,y+38))) continue;
+        for (const k of [-48,-40,40,48]) {
+          score += value(x+k,y-30) + value(x+k,y+30) - value(x+k,y-10) - value(x+k,y+10);
+        }
+        for (let k = -24; k <= 24; k += 6) score += value(x+k,y) - value(x+k,y+18);
+        if (score > best) { best = score; cx = x; cy = y; }
+      }
+    }
+    return { x: cx, y: cy, score: best };
+  }
+  const north = plate("seat_stack_2", 195, 245);
+  const hero = plate("hero_stack", 200, 245);
+  if (north.score < 800 || hero.score < 100 || Math.abs(north.x-hero.x)>145 ||
+      hero.y-north.y < 900 || hero.y-north.y > 1610) return null;
+  const out: Table = { ...empty, layout: l.layout, seat_stack: {1:null,2:null,3:null},
+    clock: {1:null,2:null,3:null}, bet_seat: {0:null,1:null,2:null,3:null},
+    hero_cards: [null,null], board: [null,null,null,null,null] };
+  const stack = ({x,y}: typeof hero) => {
+    const cut: Box = [x-41,y-19,82,38];
+    const votes = new Map<number, number>();
+    for (let k=150;k<=230;k+=5) {
+      const m=inked(px,cut,white(k));
+      const r=amounts.readScored(m,whole(m),"white");
+      if (r.value !== null && /^\d+\.\d{2}$/.test(r.raw ?? "")) votes.set(r.value,(votes.get(r.value)??0)+1);
+    }
+    const [best]=votes;
+    return votes.size===1 && best[1]>=2 ? best[0] : null;
+  };
+  out.hero_stack = stack(hero);
+  out.seat_stack[2] = stack(north);
+  const disc: Box = [north.x+68,north.y-14,24,28];
+  if (share(px,disc,white(210)) > 0.65) out.dealer = 2;
+  // El verde turquesa de la cámara no equivale a pasar. Exigir la X roja,
+  // la corona opuesta y la anchura de la leyenda «Pasar» bajo el botón.
+  const localInk = new InkMap(500*650);
+  const patch = inked(px,[120,1350,500,650],(r,g,b)=>r>165 && r>g+55 && r>b+35);
+  localInk.threshold(patch,whole(patch),r=>r>0);
+  const folds = localInk.blobs(1800).filter(q=>q.x1-q.x0>60 && q.y1-q.y0>80);
+  if (folds.length === 1) {
+    const f=folds[0];
+    const w=f.x1-f.x0;
+    const x=Math.round(120+(f.x1+f.x0)/2 + 3.1*w);
+    const y=1350+f.y1;
+    if (x>=1000) return out;
+    const color=share(px,[x-36,y-60,72,40],(r,g,b)=>g>185 && b>170 && g-r>50);
+    const label=inked(px,[x-74,y+2,148,60],white(207));
+    localInk.threshold(label,whole(label),r=>r>0);
+    const letters=localInk.blobs(15);
+    const width=Math.max(...letters.map(q=>q.x1))-Math.min(...letters.map(q=>q.x0));
+    if (color>0.3) out.accion={tipo:width>0.60*w && width<0.76*w ? "arrow" : "ilegible",estado:"activo",importe:null};
+  }
+  return out;
+}
+
 export class Extractor {
   private readonly votes = LAYOUTS.map(() => 0);
 
   /** El diseño se reconoce por las placas de fichas que solo tiene él, sumando lo visto en fotogramas anteriores. */
   private recognise(px: Pixels): Layout | null {
-    const plates = LAYOUTS.map((l) => l.elementos.filter((e) => e.nombre.startsWith("seat_stack_")));
+    const plates = LAYOUTS.map((l) => l.layout === "bcpoker-cash-4" ? [] : l.elementos.filter((e) => e.nombre.startsWith("seat_stack_")));
     const key = (e: Element) => e.caja_px.join();
     plates.forEach((mine, i) => {
       const others = new Set(plates.flatMap((p, j) => (j === i ? [] : p.map(key))));
@@ -126,6 +200,8 @@ export class Extractor {
 
   read(px: Pixels): Table {
     const none: Table = { layout: null, pot: null, hero_stack: null, seat_stack: {}, bet_seat: {}, dealer: null, accion: null, raise: null, clock: {}, hero_cards: [], board: [], blinds: null };
+    const filmed = camera(px, LAYOUTS.find(l => l.layout === "bcpoker-cash-4")!, none);
+    if (filmed) return filmed;
     const l = this.recognise(px);
     // Sin ninguna placa de fichas a la vista no hay mesa: lobby, menú o ventana encima.
     if (!l || !l.elementos.some((e) => e.nombre.startsWith("seat_stack_") && amount(px, e.caja_px) !== null)) return none;

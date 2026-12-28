@@ -4,15 +4,16 @@
 | --- | --- |
 | `bcpoker-torneo-8.json` | Freeroll, 8 puestos (`v1`) |
 | `bcpoker-cash-6.json` | Cash en dólares, 6 puestos (`v2`) |
+| `bcpoker-cash-4.json` | Cash de cuatro puestos filmado desde otro móvil (`v3`) |
 | `estados.md`, `ambiguedades.md` | Qué aparece y cuándo; qué engaña |
 | `frames/` | Cada caja dibujada en sus tres fotogramas de respaldo, con nombres y avatares difuminados |
-| `extractor.ts`, `probar.mts`, `verdad.json` | Extractor, prueba y 67 fotogramas anotados a ojo |
+| `extractor.ts`, `probar.mts`, `verdad.json` | Extractor, prueba y 88 fotogramas anotados a ojo |
 
 Además del esquema pedido, cada caja lleva `evidencia` (sus tres fotogramas) y, si se repite por puesto, `asiento`. `extra` reúne cajas que no estaban en la lista y hacen falta para narrar. `no_legible` dice qué no se puede leer y por qué.
 
 ## Alcance
 
-- **Solo dos videos.** El tercero no se ha mirado, como se pidió.
+- Esta sección compara las capturas directas v1 y v2. La grabación externa v3 se documenta aparte al final.
 - **Los dos comparten esqueleto:** `pot`, botones, `hero_stack`, `hero_cards`, `board_N` y las filas de arriba y abajo están en el mismo píxel. Cambian el número de puestos y la altura de la fila alta, y por eso son dos archivos.
 - **El fallo descrito (bote en y≈740, importe a pagar en y≈1485) no ocurre en ninguno de los dos.** Aquí están en y≈922 y y≈1852. Esas medidas son de otro diseño, que este atlas **no cubre**.
 - Que torneo sea siempre 8 y cash siempre 6 es una coincidencia de estos videos, no una regla. El extractor decide por las placas de fichas, no por el modo.
@@ -30,10 +31,10 @@ Además del esquema pedido, cada caja lleva `evidencia` (sus tres fotogramas) y,
 | `blinds_text`, `ante_text` | No existen | 320,998,440,44 y 380,998,320,44 | v1@168, v2@98 |
 | `dealer_button` de cada asiento | Zona a la altura de la placa | 56x56, una por puesto observado | v1@75, v1@322, v2@42 |
 
-## Resultados
+## Resultados de v1 y v2
 
 ```
-npx tsx research/layout-atlas/probar.mts v1=torneo.mp4 v2=cash.mp4 [v3=otra.mp4]
+npx tsx research/layout-atlas/probar.mts v1=torneo.mp4 v2=cash.mp4 v3=otra.mp4
 ```
 
 | Elemento | Aciertos | Vacíos bien | Rechazos | Errores |
@@ -97,3 +98,16 @@ De los 67 fotogramas, 26 son de examen: se anotaron antes de pasarles el extract
 - Un solo móvil, 1080x2340, en español, con el tema que se ve en los videos.
 - Lee **un fotograma cada vez**. Para hablar en voz alta falta exigir que cada dato se mantenga (0,5 s): sin eso, el flop apilado puede dar una carta falsa.
 - La verdad la anotó quien escribió el extractor; nadie más la ha revisado.
+
+## Cámara externa v3
+
+20261227_113805.mp4 dura 76,43 s. Tras la rotación de FFmpeg se escala a 1080 × 2340. El mapa tiene como referencia el segundo 29. Las posiciones cambian con el encuadre, no deben trasladarse a MediaProjection. La detección usa el fondo cálido externo, el tapete verde y el contraste local de las placas. Los votos de los otros dos diseños permanecen independientes.
+
+Las 21 anotaciones de f04573b preceden a la prueba. Nueve se reservaron para examen. En v3@29 la caja [618,1680,112,160] contiene la flecha para pasar. En v3@74 el centro se desplaza hacia (700,1840) y la leyenda en [626,1910,148,60] es «Igualar». El pago de 0,03 se deduce de 0,05 menos 0,02. No se da por leído. Se exige el botón rojo opuesto y se comprueba la anchura del texto para discriminar la flecha. Es una heurística para esta toma en español.
+
+| Muestra | Aciertos | Vacíos correctos | Rechazos | Falsos |
+| --- | ---: | ---: | ---: | ---: |
+| v1 + v2 | 1077 | 1140 | 7 | 0 |
+| v3 | 43 | 220 | 262 | 0 |
+
+En v3 se cuentan 20 diseños correctos, 10 flechas, 9 repartidores y 4 stacks del asiento superior. En el segundo 62 la placa superior muestra «Pareja» y no se reconoce el diseño. Los campos sin lector también puntúan como rechazos si están presentes. Quedan pendientes las cartas, el total, los importes a pagar y apostados, las ciegas, los relojes y las placas laterales. El cero de falsos solo describe esta muestra. La cobertura de cámara externa es insuficiente para reconstruir la mano. Este extractor de investigación no forma parte del APK.

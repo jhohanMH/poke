@@ -1,0 +1,849 @@
+{
+  "layout": "bcpoker-cash-4",
+  "resolucion": [
+    1080,
+    2340
+  ],
+  "descripcion": "Cámara externa, cuatro puestos. Referencia v3@29 tras rotación y escala, cajas aproximadas que se desplazan con el teléfono. Colores de referencia.",
+  "mesa": "Izquierda, arriba y derecha más el jugador",
+  "asientos": "0 soy yo, 1 a la izquierda, 2 arriba, 3 a la derecha",
+  "elementos": [
+    {
+      "nombre": "pot",
+      "caja_px": [
+        463,
+        935,
+        155,
+        52
+      ],
+      "caja_norm": [
+        0.4287,
+        0.39957,
+        0.14352,
+        0.02222
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ]
+    },
+    {
+      "nombre": "bet_seat_0",
+      "caja_px": [
+        770,
+        1702,
+        120,
+        96
+      ],
+      "caja_norm": [
+        0.71296,
+        0.72735,
+        0.11111,
+        0.04103
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@8",
+        "v3@17",
+        "v3@74"
+      ],
+      "asiento": 0
+    },
+    {
+      "nombre": "bet_seat_1",
+      "caja_px": [
+        265,
+        877,
+        120,
+        96
+      ],
+      "caja_norm": [
+        0.24537,
+        0.37479,
+        0.11111,
+        0.04103
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@68",
+        "v3@71",
+        "v3@74"
+      ],
+      "asiento": 1
+    },
+    {
+      "nombre": "bet_seat_2",
+      "caja_px": [
+        485,
+        712,
+        120,
+        96
+      ],
+      "caja_norm": [
+        0.44907,
+        0.30427,
+        0.11111,
+        0.04103
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@17",
+        "v3@20",
+        "v3@74"
+      ],
+      "asiento": 2
+    },
+    {
+      "nombre": "bet_seat_3",
+      "caja_px": [
+        695,
+        877,
+        120,
+        96
+      ],
+      "caja_norm": [
+        0.64352,
+        0.37479,
+        0.11111,
+        0.04103
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@8",
+        "v3@11",
+        "v3@17"
+      ],
+      "asiento": 3
+    },
+    {
+      "nombre": "hero_stack",
+      "caja_px": [
+        461,
+        1880,
+        118,
+        50
+      ],
+      "caja_norm": [
+        0.42685,
+        0.80342,
+        0.10926,
+        0.02137
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 0
+    },
+    {
+      "nombre": "seat_stack_1",
+      "caja_px": [
+        126,
+        982,
+        118,
+        50
+      ],
+      "caja_norm": [
+        0.11667,
+        0.41966,
+        0.10926,
+        0.02137
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 1
+    },
+    {
+      "nombre": "clock",
+      "caja_px": [
+        151,
+        862,
+        68,
+        82
+      ],
+      "caja_norm": [
+        0.13981,
+        0.36838,
+        0.06296,
+        0.03504
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@8"
+      ],
+      "asiento": 1
+    },
+    {
+      "nombre": "seat_stack_2",
+      "caja_px": [
+        443,
+        606,
+        118,
+        50
+      ],
+      "caja_norm": [
+        0.41019,
+        0.25897,
+        0.10926,
+        0.02137
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 2
+    },
+    {
+      "nombre": "clock",
+      "caja_px": [
+        468,
+        486,
+        68,
+        82
+      ],
+      "caja_norm": [
+        0.43333,
+        0.20769,
+        0.06296,
+        0.03504
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@11",
+        "v3@68"
+      ],
+      "asiento": 2
+    },
+    {
+      "nombre": "seat_stack_3",
+      "caja_px": [
+        765,
+        975,
+        118,
+        50
+      ],
+      "caja_norm": [
+        0.70833,
+        0.41667,
+        0.10926,
+        0.02137
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 3
+    },
+    {
+      "nombre": "clock",
+      "caja_px": [
+        790,
+        855,
+        68,
+        82
+      ],
+      "caja_norm": [
+        0.73148,
+        0.36538,
+        0.06296,
+        0.03504
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@71"
+      ],
+      "asiento": 3
+    },
+    {
+      "nombre": "dealer_button",
+      "caja_px": [
+        557,
+        601,
+        54,
+        60
+      ],
+      "caja_norm": [
+        0.51574,
+        0.25684,
+        0.05,
+        0.02564
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 2
+    },
+    {
+      "nombre": "dealer_button",
+      "caja_px": [
+        728,
+        973,
+        52,
+        58
+      ],
+      "caja_norm": [
+        0.67407,
+        0.41581,
+        0.04815,
+        0.02479
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@65",
+        "v3@71",
+        "v3@74"
+      ],
+      "asiento": 3
+    },
+    {
+      "nombre": "hero_cards",
+      "caja_px": [
+        435,
+        1930,
+        184,
+        156
+      ],
+      "caja_norm": [
+        0.40278,
+        0.82479,
+        0.17037,
+        0.06667
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 0
+    },
+    {
+      "nombre": "board_1",
+      "caja_px": [
+        292,
+        1140,
+        88,
+        160
+      ],
+      "caja_norm": [
+        0.27037,
+        0.48718,
+        0.08148,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@50",
+        "v3@53",
+        "v3@60"
+      ]
+    },
+    {
+      "nombre": "board_2",
+      "caja_px": [
+        380,
+        1140,
+        88,
+        160
+      ],
+      "caja_norm": [
+        0.35185,
+        0.48718,
+        0.08148,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@50",
+        "v3@53",
+        "v3@60"
+      ]
+    },
+    {
+      "nombre": "board_3",
+      "caja_px": [
+        468,
+        1140,
+        88,
+        160
+      ],
+      "caja_norm": [
+        0.43333,
+        0.48718,
+        0.08148,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@50",
+        "v3@53",
+        "v3@60"
+      ]
+    },
+    {
+      "nombre": "board_4",
+      "caja_px": [
+        556,
+        1140,
+        88,
+        160
+      ],
+      "caja_norm": [
+        0.51481,
+        0.48718,
+        0.08148,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@50",
+        "v3@53",
+        "v3@60"
+      ]
+    },
+    {
+      "nombre": "board_5",
+      "caja_px": [
+        644,
+        1140,
+        88,
+        160
+      ],
+      "caja_norm": [
+        0.5963,
+        0.48718,
+        0.08148,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@50",
+        "v3@53",
+        "v3@60"
+      ]
+    },
+    {
+      "nombre": "blinds_text",
+      "caja_px": [
+        380,
+        1020,
+        320,
+        55
+      ],
+      "caja_norm": [
+        0.35185,
+        0.4359,
+        0.2963,
+        0.0235
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#FFFFFF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ]
+    },
+    {
+      "nombre": "call",
+      "caja_px": [
+        618,
+        1680,
+        112,
+        160
+      ],
+      "caja_norm": [
+        0.57222,
+        0.71795,
+        0.1037,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#69E4DC",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@68",
+        "v3@71",
+        "v3@74"
+      ],
+      "asiento": 0
+    },
+    {
+      "nombre": "arrow",
+      "caja_px": [
+        618,
+        1680,
+        112,
+        160
+      ],
+      "caja_norm": [
+        0.57222,
+        0.71795,
+        0.1037,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#40E7DF",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 0
+    },
+    {
+      "nombre": "raise",
+      "caja_px": [
+        469,
+        1680,
+        112,
+        160
+      ],
+      "caja_norm": [
+        0.43426,
+        0.71795,
+        0.1037,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#C2E0ED",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 0
+    }
+  ],
+  "extra": [
+    {
+      "nombre": "fold",
+      "caja_px": [
+        311,
+        1680,
+        112,
+        160
+      ],
+      "caja_norm": [
+        0.28796,
+        0.71795,
+        0.1037,
+        0.06838
+      ],
+      "estados": [
+        "vacio",
+        "activo"
+      ],
+      "color": "#DE4656",
+      "estable": false,
+      "ocluido_por": [
+        "movimiento_camara",
+        "reflejo",
+        "dedo"
+      ],
+      "evidencia": [
+        "v3@26",
+        "v3@29",
+        "v3@38"
+      ],
+      "asiento": 0
+    }
+  ],
+  "no_legible": [
+    {
+      "nombre": "dealer_button (0 y 1)",
+      "motivo": "No se observan esos repartidores",
+      "evidencia": [
+        "v3@5",
+        "v3@29",
+        "v3@74"
+      ]
+    },
+    {
+      "nombre": "clock (0)",
+      "motivo": "Anillo sin cifra",
+      "evidencia": [
+        "v3@17",
+        "v3@26",
+        "v3@50"
+      ]
+    },
+    {
+      "nombre": "call",
+      "motivo": "Sobreexposición del importe, no deducir cero",
+      "evidencia": [
+        "v3@68",
+        "v3@71",
+        "v3@74"
+      ]
+    },
+    {
+      "nombre": "ante_text",
+      "motivo": "Solo se ven ciegas",
+      "evidencia": [
+        "v3@29",
+        "v3@38",
+        "v3@50"
+      ]
+    },
+    {
+      "nombre": "mesa",
+      "motivo": "Fuera de campo o tapada parcialmente",
+      "evidencia": [
+        "v3@32",
+        "v3@44",
+        "v3@56"
+      ]
+    }
+  ]
+}
