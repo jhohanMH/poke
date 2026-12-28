@@ -1,3 +1,4 @@
+import { blindConflict } from "@/strategy/field";
 import type { PreflopAsk } from "@/gto/preflop-solver";
 import { chipsText } from "./messages";
 import { handClass } from "@/gto/hand-index";
@@ -35,7 +36,7 @@ function advice(table: PreflopTable, me: number, before: readonly PreflopAct[], 
  * completar la ciega obligatoria. Verificar el total antes de asumir subida. */
 export function liveLine(read: LiveTable, me: number, table: PreflopTable): PreflopAct[] | null {
   const { ring, blinds, bets, holding, control } = read;
-  if (!ring || me !== ring.me || me < 0 || !blinds || !bets || read.repeat ||
+  if (!ring || me !== ring.me || me < 0 || !blinds || !bets || read.repeat || blindConflict(read) ||
       !holding.length || holding.some(r => ring.positions[r] === undefined)) return null;
   const {big,small} = blinds;
   const paid = me === 6 ? small : me === 7 ? big : 0;
@@ -96,7 +97,22 @@ export function customOpen(read: LiveTable, table: PreflopTable): PreflopAsk | n
   return stacks.every(s => s > 1+ante/big) ? {stacks,ante:ante/big,open} : null;
 }
 
-export function preflopAdvice(table: PreflopTable, me: number, line: readonly PreflopAct[], hero: readonly [Card, Card], read?: LiveTable | null): Advice | null {
+/** Un solo sorteo por mano. Solo mezclar alternativas con frecuencia positiva
+ * y a una centésima de BB o menos del máximo. */
+export function mixedIndex(spot: import("@/gto/preflop-tables").PreflopSpot, c:number, draw?:number) {
+  const usual = spot.play.reduce((best,p,i) => p[c] > spot.play[best][c] ? i : best,0);
+  if (draw === undefined) return usual;
+  const max = Math.max(...spot.ev.map(v=>v[c]));
+  const weights = spot.play.map((p,i)=> max-spot.ev[i][c] <= .010001 ? p[c] : 0);
+  let ticket = draw * weights.reduce((a,b)=>a+b,0);
+  for (const [i,w] of weights.entries()) {
+    ticket -= w;
+    if (ticket < 0) return i;
+  }
+  return usual;
+}
+
+export function preflopAdvice(table: PreflopTable, me: number, line: readonly PreflopAct[], hero: readonly [Card, Card], read?: LiveTable | null, draw?: number): Advice | null {
   if (!read) {
     const first = line.findIndex(a => a.player === me);
     return advice(table, me, first < 0 ? line : line.slice(0, first), hero);
@@ -110,7 +126,7 @@ export function preflopAdvice(table: PreflopTable, me: number, line: readonly Pr
   const spot = table.spots.get(spotKey(me+offset,before.map(a => ({...a,player:a.player+offset}))));
   if (!spot) return null;
   const c = handClass(...hero);
-  const k = spot.play.reduce((best,p,i) => p[c] > spot.play[best][c] ? i : best,0);
+  const k = mixedIndex(spot,c,draw);
   const {kind,to} = spot.moves[k];
   if (kind === "fold") return note("Retirarse");
   if (read.control === "allin") return note("Igualar all-in");

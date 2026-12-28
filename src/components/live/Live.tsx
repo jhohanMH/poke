@@ -3,6 +3,7 @@
 import { flushSync } from "react-dom";
 import { Capacitor } from "@capacitor/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { blindConflict, fieldAsk, type fieldDecision } from "@/strategy/field";
 import { customOpen, groupInfo, preflopAdvice, SEATS } from "./tournament";
 import { loadPreflop, nearest, PREFLOP, type PreflopId } from "@/gto/preflop-data";
 import { seatName, type PreflopTable } from "@/gto/preflop-tables";
@@ -23,7 +24,7 @@ import type { Blinds } from "@/vision/blinds";
 import type { LiveTable } from "@/vision/live-table";
 import { Amounts } from "./Amounts";
 import { liveMoney, resolveTable, type Corrections } from "./money";
-import { barMessage, checking, chipOrder, correction, order } from "./messages";
+import { barMessage, checking, chipsText, chipOrder, correction, order } from "./messages";
 import { CardPad } from "./CardPad";
 
 /** Cartas que hay en la mesa al terminar cada paso. */
@@ -198,9 +199,11 @@ export function Live({ onClose }: { onClose: () => void }) {
     setFixedData({ ...fixedData, me: p, him: android ? undefined : p === BIG ? BUTTON : BIG });
     setLine("");
   };
+  const [draw,setDraw] = useState(() => Math.random());
   const again = (changedTable = false) => {
     setLine("");
     if (android) {
+      setDraw(Math.random());
       if (changedTable) { setLevel(undefined); setBlindInput(""); }
       setStackInput("");
       setManual(false);
@@ -245,7 +248,13 @@ export function Live({ onClose }: { onClose: () => void }) {
   const requestKey = request ? JSON.stringify(request) : "";
   const query = useRef({id:0,key:""});
   const [custom,setCustom] = useState<{key:string;table:PreflopTable}>();
+  const fieldQuery = useRef({id:0,key:""});
+  const [estimate,setEstimate] = useState<{key:string;result:ReturnType<typeof fieldDecision>}>();
   const pre = useStrategy(m => {
+    if (m.type === "field" && m.id === fieldQuery.current.id) {
+      flushSync(() => setEstimate({key:fieldQuery.current.key,result:m.result}));
+      return;
+    }
     if (m.type !== "preflop" || m.id !== query.current.id) return;
     const result = {key:query.current.key,table:m.table};
     flushSync(() => setCustom(result));
@@ -257,7 +266,19 @@ export function Live({ onClose }: { onClose: () => void }) {
   useEffect(() => { solveOpen(); }, [requestKey]);
   const selected = requestKey && custom?.key === requestKey ? custom.table : table;
   const advice = (!android || read) && selected && cards.length === 2 && (now || read?.turn)
-    ? preflopAdvice(selected, me, now?.line ?? [], [cards[0], cards[1]], liveRead) : null;
+    ? preflopAdvice(selected, me, now?.line ?? [], [cards[0], cards[1]], liveRead, android ? draw : undefined) : null;
+  const field = android && liveRead && table && !manual && !edit && doubt === null && !advice && !needsLine &&
+    (cards.length === 2 || (group && !adding)) && (!requestKey || custom?.key === requestKey)
+    ? fieldAsk(liveRead,cards) : null;
+  const fieldKey = field ? JSON.stringify(field) : "";
+  const solveField = useEffectEvent(() => {
+    fieldQuery.current = {key:fieldKey,id:fieldQuery.current.id+1};
+    if (field && estimate?.key !== fieldKey) pre.send({type:"field",id:fieldQuery.current.id,ask:field});
+  });
+  useEffect(() => { solveField(); }, [fieldKey]);
+  const result = field && estimate?.key === fieldKey ? estimate.result : null;
+  const estimateText = field && result?.action ? (result.action === "fold" ? "Retirarse" :
+    field.kind === "allin" ? "Igualar all-in" : "Igualar " + chipsText(field.cost)) : null;
   const pick = (card: Card) => {
     fixed.current.set(cards.length, card);
     setNeedsLine(false);
@@ -349,13 +370,17 @@ export function Live({ onClose }: { onClose: () => void }) {
     : chipOrder(main.move,data.amounts.blind,data.amounts.call);
   const overlay = barMessage({
     read, configured: !!table, loading: !!loading, manual, blind:data.amounts.blind, pot:data.amounts.pot,
-    cards:cards.length, doubt, editing:!!edit, prompt, decision,
+    cards:cards.length, doubt, editing:!!edit, prompt:estimateText ? null : prompt, decision:estimateText ?? decision,
     calculating: !!key && !answer && error?.key !== key,
   });
+  const output = estimateText && overlay === estimateText ? overlay + " · aprox." : overlay;
   const waitReason = !read || !read.turn || (overlay !== checking && overlay !== "Pasar disponible") ? "" :
     edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
     read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
     cards.length < 2 ? "cartas" : !table ? (loading ? "cargando" : "sin tabla") :
+    cards.length === 2 && blindConflict(read) ? "ciegas incompatibles" :
+    read.fieldPending ? "confirmando bote" :
+    field ? (result ? "equidad sin margen" : "calculando equidad") :
     read.repeat && adding ? "segunda acción" :
     requestKey && custom?.key !== requestKey ? "calculando apertura" :
     error?.key === key && key ? "error de cálculo" : prompt ?? (group ? "varios rivales" :
@@ -371,8 +396,11 @@ export function Live({ onClose }: { onClose: () => void }) {
     table ? "tabla=" + table.id : loading ? "cargando=" + loading :
       error ? "error al cargar" : "stack=" + (read?.setupStack ?? "pendiente"),
     trace,
+    field && result ? "modelo=" + field.kind + " rivales=" + field.opponents + " precio=" + result.price.toFixed(3) +
+      " equidad=" + result.low.toFixed(3) + "-" + result.high.toFixed(3) : "",
+    read?.turn && read.ring ? "puestos=" + JSON.stringify(read.ring.positions) : "",
   ].filter(Boolean).join(" ");
-  const { controls, gate } = useCapture(receive, overlay, () => setRead(null), !table && !manual, config);
+  const { controls, gate } = useCapture(receive, output, () => setRead(null), !table && !manual, config);
   const face = (c: Card | undefined, i: number) => <button type="button" key={i} onClick={() => correct(i)} disabled={i >= cards.length} className={`aspect-[5/7] min-w-0 ${i === doubt ? "ring-2 ring-warn" : ""}`} aria-label={c === undefined ? "Carta " + (i+1) : "Corregir " + cardLabel(c)}>{c === undefined ? <span className="block size-full rounded-md border border-dashed border-ink/25" /> : <CardFace card={c} />}</button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Modo en vivo" className="fixed inset-0 z-20 flex h-dvh flex-col gap-2 overflow-hidden bg-felt px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -384,7 +412,7 @@ export function Live({ onClose }: { onClose: () => void }) {
         <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-4 overflow-y-auto py-4">
           {android && <p role="status" className="text-center text-sm text-muted">
             {loading ? "Cargando tabla…" : level ? "Ciegas " + level.small + "/" + level.big + " · Introduce tus fichas o elige tus BB" :
-              "Abre una mesa en BCPoker. La barra muestra la jugada sugerida. Si sigue en «Comprobando…», vuelve aquí para revisar los datos. La barra no se puede pulsar."}
+              "Abre una mesa en BCPoker. La barra muestra la jugada sugerida. Si sigue en «Comprobando…», vuelve aquí para revisar los datos. «aprox.» compara pagar o retirarse por equidad estimada, sin calcular futuras apuestas ni premios. La barra no se puede pulsar."}
           </p>}
           {android && <button type="button" className="min-h-11 rounded-xl bg-panel text-accent" onClick={() => {
             setManual(false);

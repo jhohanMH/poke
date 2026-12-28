@@ -140,6 +140,7 @@ export interface LiveTable {
   setupStack?: number;
   bubble?: number;
   multiway?: boolean;
+  fieldPending?: boolean;
   closings?: Partial<Record<number, Move[]>>;
   repeat?: boolean;
   needsPut?: boolean;

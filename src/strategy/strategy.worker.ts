@@ -1,3 +1,4 @@
+import { fieldDecision } from "./field";
 import { solvePreflop } from "@/gto/preflop-solver";
 import { solveTable } from "@/gto/table-push-fold";
 import { openArms } from "@/solver/arms";
@@ -89,6 +90,9 @@ async function answer(data: Exclude<StrategyRequest, { type: "abort" | "warm" }>
       }
       case "table":
         post({ type: "table", id: data.id, solution: solveTable(data.table), elapsedMs: performance.now() - began });
+        return;
+      case "field":
+        post({type:"field",id:data.id,result:fieldDecision(data.ask)});
         return;
       case "preflop":
         post({ type: "preflop", id: data.id, table: await solvePreflop(data.table, (done) => progress({ label: "mesa", done })), elapsedMs: performance.now() - began });

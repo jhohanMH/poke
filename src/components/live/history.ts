@@ -35,6 +35,7 @@ function closing(a: Decision, b: Decision): Move[] | undefined {
 /** Una instancia por reparto. Nunca deduce las acciones a partir de una sugerencia. */
 export class LiveHistory {
   private candidate = "";
+  private fieldPrice = "";
   private ring?: LiveTable["ring"];
   private completed: Partial<Record<number, Move[]>> = {};
   private last?: Decision;
@@ -60,6 +61,10 @@ export class LiveHistory {
     }
     if (count >= 5 && s.holding.length > 1) this.multi = true;
     s.multiway = this.multi;
+    const price = s.multiway && s.turn && count >= 5
+      ? JSON.stringify([count,s.holding,s.amounts.call,s.amounts.stack,s.amounts.pot,s.blinds]) : "";
+    s.fieldPending = !!s.multiway && (!price || price !== this.fieldPrice);
+    this.fieldPrice = price;
     if (!this.multi && this.start?.count === count && s.amounts.stack !== undefined &&
         s.amounts.stack < this.start.stack && s.amounts.call) s.needsPut = true;
     const d = count >= 5 && !this.multi ? observed(s, count) : null;

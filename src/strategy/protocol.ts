@@ -1,3 +1,4 @@
+import type { FieldAsk, fieldDecision } from "./field";
 import type { Card } from "@/shared/cards";
 import type { PreflopAsk } from "@/gto/preflop-solver";
 import type { PreflopTable } from "@/gto/preflop-tables";
@@ -68,6 +69,7 @@ export const BUDGET = 1500;
 export const QUICK = 1000;
 
 export type StrategyRequest =
+  | { type: "field"; id: number; ask: FieldAsk }
   /** Con `quick`, contesta antes de esos milisegundos, contados desde que llega, qué jugada es mejor; después, con las cifras. */
   | { type: "spot"; id: number; spot: SpotQuery; quick?: number }
   | { type: "live"; id: number; ask: LiveAsk; quick: number }
@@ -85,6 +87,7 @@ export type StrategyRequest =
 export type StrategyStep = Parameters<Progress>[0] | { label: "mesa"; done: number };
 
 export type StrategyResponse =
+  | { type: "field"; id: number; result: ReturnType<typeof fieldDecision> }
   | { type: "ready" }
   | { type: "progress"; step: StrategyStep }
   /**
