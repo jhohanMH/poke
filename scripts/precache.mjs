@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 const files = readdirSync("out", { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile())
   .map((f) => `${f.parentPath}/${f.name}`.replaceAll("\\", "/").slice(3))
-  .filter((f) => f.startsWith("/_next/static/") || f.startsWith("/icons/") || f.startsWith("/demo/") || f === "/manifest.webmanifest")
+  .filter((f) => f.startsWith("/_next/static/") || f.startsWith("/icons/") || f.startsWith("/demo/") || f === "/manifest.webmanifest" || f === "/icon.svg" || f === "/apple-icon.png")
   .sort();
 const hash = createHash("sha256");
 for (const f of [...files, "/index.html"]) hash.update(f).update(readFileSync(`out${f}`));
