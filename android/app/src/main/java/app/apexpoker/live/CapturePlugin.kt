@@ -205,6 +205,7 @@ class CapturePlugin : Plugin() {
                         return@post
                     }
                 }
+                if (call.getString("op") in listOf("start","stop")) CaptureService.active?.visibilityChanged()
                 call.resolve(JSObject().put("active",Diagnostic.active).put("error",Diagnostic.error))
             } catch (e: Exception) { call.reject(e.message ?: "Error de diagnóstico") }
         }

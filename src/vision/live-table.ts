@@ -267,11 +267,12 @@ export class TableReader {
       seats[7] = sides[1];
     }
     const heroDeals = hasDealer(button);
-    const ring = readRing(heroDeals, seats);
+    let ring = readRing(heroDeals, seats);
     const unmarkedSeats = !heroDeals && !seats.some(s => s.dealer)
       ? RIVALS.filter((_,i) => seats[i].occupied) : undefined;
     const holding = RIVALS.filter((_, i) => seats[i].holding);
-    const key = JSON.stringify([ring, holding, unmarkedSeats]);
+    const vacant = seats.findIndex(s => s.dealer && !s.occupied);
+    const key = JSON.stringify([ring, holding, unmarkedSeats,vacant,seats.map(s=>s.occupied)]);
     const stable = key === this.previous;
     this.previous = key;
     const amounts: Amounts = {};
@@ -301,7 +302,8 @@ export class TableReader {
 
     const pendingLevel = !!blinds && !confirmed && JSON.stringify(this.level) !== this.lastBlinds;
     const level = pendingLevel ? undefined : this.level;
-    const turn = design === "compact" ? myTurn(px[8],true) : myTurn(px[40]);
+    const turn = (design === "compact" ? myTurn(px[8],true) : myTurn(px[40])) &&
+      (!activeOnly || !!blinds || heroDeals || seats.some(s => s.occupied || s.holding));
     const prices = postflop && (!activeOnly || turn);
     let depth: number | undefined;
     let setupStack: number | undefined;
@@ -331,6 +333,7 @@ export class TableReader {
     const bets: LiveTable["bets"] = {};
     let control: LiveTable["control"];
     let observedCall: number | undefined;
+    const short: Rival[] = [];
     if (preflop) {
       control = actionControl(px[8]);
       if (control === "check") amounts.call = 0;
@@ -351,11 +354,35 @@ export class TableReader {
           rejected.push(reason);
         }
       }
+      if (level?.format === "torneo" && ring && confirmed) {
+        for (const r of holding) {
+          const p = ring.positions[r];
+          const due = p === 6 ? level.small : p === 7 ? level.big : 0;
+          if (p === undefined || p <= ring.me || !bets[r] || bets[r]! >= due) continue;
+          const i = RIVALS.indexOf(r);
+          if ((amounts[r] ?? read(r,four && i === 1 ? 41 : four && i === 7 ? 44 : 10+i,"white")) === 0)
+            short.push(r);
+        }
+      }
       observedCall = amounts.call;
       const price = JSON.stringify([key,control,amounts,bets]);
       if (price !== this.lastPrice) {
         delete amounts.call;
         control = undefined;
+      }
+      // Botón sin placa. Exigir las dos ciegas y el pago en la misma lectura estable.
+      if (!ring && !heroDeals && stable && vacant >= 0 && level?.format === "torneo" &&
+          amounts.call && setupStack && !rejected.some(x=>x.startsWith("apuesta"))) {
+        const candidate = readRing(false,seats.map((s,i)=>i === vacant ? {...s,occupied:true} : s));
+        const sb = RIVALS.find(r=>candidate?.positions[r] === 6);
+        const bb = RIVALS.find(r=>candidate?.positions[r] === 7);
+        if (candidate && sb && bb && holding.includes(sb) && holding.includes(bb) &&
+            bets[bb] === amounts.call && bets[sb] === amounts.call/2 &&
+            amounts.call >= level.big && (!blinds || amounts.call === level.big) &&
+            Object.keys(bets).length === 2 && !holding.includes(RIVALS[vacant])) {
+          delete candidate.positions[RIVALS[vacant]];
+          ring = candidate;
+        }
       }
       this.lastPrice = price;
     } else {
@@ -366,6 +393,6 @@ export class TableReader {
     const dealer = (heroDeals ? "0" : "") + RIVALS.filter((_,i)=>seats[i].dealer).join("");
     const seatTrace = ids(rawSeats) + "/" + ids(seats) + " botón=" + (dealer || "?");
     return { seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
-      blinds:activeOnly ? level : confirmed, turn, control, observedCall, bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
+      blinds:activeOnly ? level : confirmed, turn, control, observedCall, short:stable && (amounts.call || control) ? short : [], bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

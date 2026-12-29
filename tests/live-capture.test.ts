@@ -11,7 +11,7 @@ function frame(count: number, confidence = 1) {
 test("espera votos, marca lecturas débiles y reinicia al desaparecer el tablero estable", () => {
   const reader = new LiveReader();
   for (let t = 0; t < 1500; t += 125) reader.push(frame(5), t);
-  expect(reader.push(frame(5), 1500)?.[0]).toEqual({ card: 0, uncertain: false });
+  expect(reader.push(frame(5), 1500)?.[0]).toEqual({ card: 0, uncertain: false, confidence: 1 });
   expect(reader.push(frame(5, 0.89), 1625)?.[0].uncertain).toBe(true);
   expect(reader.push(frame(2), 1750)).not.toBeNull();
   expect(reader.push(frame(2), 2000)).toBeNull();

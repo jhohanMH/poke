@@ -33,7 +33,7 @@ async function click(name) {
   try {
     const expression = `(() => {
       const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(name)});
-      if (!b || !b.getClientRects().length) return false;
+      if (!b || b.disabled || !b.getClientRects().length) return false;
       b.click();
       return true;
     })()`;
@@ -113,6 +113,17 @@ try {
   open();
   await click("Finalizar grabación");
   await waitFor(()=>shell("run-as",pkg,"ls","-R","no_backup/sessions").includes("frames.csv"),"No se escribió vídeo");
+  const dir="no_backup/sessions/"+shell("run-as",pkg,"ls","no_backup/sessions").split("\n").at(-1);
+  const read = name => execFileSync("adb",["exec-out","run-as",pkg,"cat",dir+"/"+name],{maxBuffer:64000000});
+  await waitFor(()=>read("events.jsonl").toString().includes('"end":'),"Sesión sin cerrar");
+  const events=read("events.jsonl").toString().trim().split("\n").map(line=>JSON.parse(line));
+  assert.equal(events.at(-1).error,"");
+  const video=read("video-1.mp4");
+  for (const box of ["mdat","moov","avc1"]) assert.ok(video.includes(box),"Falta "+box);
+  const framesRecorded=read("frames.csv").toString().trim().split("\n").map(row=>Number(row.split(",")[0]));
+  const synced=events.filter(e=>e.frame && framesRecorded.includes(e.frame));
+  assert.ok(synced.length>=2,"Faltan imágenes sincronizadas");
+  console.log("Vídeo y datos",video.length,framesRecorded.length,synced.length);
   await click("Volver");
   await click("Copiar registro");
   await waitFor(() => log().includes("Copiar registro"), "No se pudo solicitar el registro");

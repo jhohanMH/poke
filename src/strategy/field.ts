@@ -8,6 +8,7 @@ export interface FieldAsk {
   hero: [Card,Card];
   board: Card[];
   opponents: number;
+  contested?: number;
   pot: number;
   cost: number;
   kind: "limp" | "raised" | "allin" | "postflop";
@@ -18,12 +19,12 @@ export interface FieldAsk {
 export function blindConflict(s: LiveTable) {
   if (!s.blinds || !s.bets || !s.ring) return false;
   const {small,big,format} = s.blinds;
-  if (format !== "torneo") return false;
+  if (format !== "torneo" || (s.repeat && s.paid !== undefined)) return false;
   const values = Object.values(s.bets);
   if (values.some(x => x < big && x !== small && values.includes(2*x))) return true;
   return Object.entries(s.ring.positions).some(([seat,p]) => {
     const value = s.bets?.[seat as Rival];
-    return value !== undefined && p > s.ring!.me &&
+    return !s.short?.includes(seat as Rival) && value !== undefined && p > s.ring!.me &&
       ((p === 6 && value !== small) || (p === 7 && value !== big));
   });
 }
@@ -37,7 +38,7 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   const board = cards.slice(2);
   const {pot,call,stack} = s.amounts;
   if (board.length) {
-    const solo = s.priceOnly && board.length === 3 && s.holding.length === 1 && !s.ring && !s.multiway;
+    const solo = s.priceOnly && board.length === 3 && s.holding.length === 1 && (s.multiway || !s.ring);
     if ((!solo && (!s.multiway || s.holding.length < 2)) || s.needsPut || !call || !pot || !stack ||
         call <= 0 || call >= stack || pot <= call || s.holding.some(r => s.amounts[r] === 0)) return null;
     return {hero,board,pot,cost:call,opponents:s.holding.length,kind:"postflop"};
@@ -46,33 +47,37 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   const {big,small} = s.blinds;
   const {me,positions} = s.ring;
   const {bets,setupStack} = s;
-  if (!bets || !setupStack || s.repeat || blindConflict(s) || s.control === "check" ||
+  if (!bets || !setupStack || (s.repeat && s.paid === undefined) || blindConflict(s) || s.control === "check" ||
       s.rejected.some(r => r.startsWith("apuesta"))) return null;
-  const posted = me === 7 ? big : me === 6 ? small : 0;
+  const posted = s.repeat ? s.paid! : me === 7 ? big : me === 6 ? small : 0;
   const high = Math.max(...Object.values(bets));
   const jam = s.control === "allin";
   const cost = jam ? setupStack : call;
-  if (!cost || cost <= 0 || cost > setupStack || high < big ||
-      (jam ? high < posted + cost : high !== posted + cost)) return null;
+  if (!cost || cost <= 0 || cost > setupStack || (!s.short?.length && high < big) ||
+      (jam ? high < posted + cost : Math.max(big,high) !== posted + cost)) return null;
   // Solo contar como participantes confirmados a quienes cubren el precio.
   // Un dorso detrás de nosotros no demuestra que ese jugador haya pagado.
   const matched = s.holding.filter(r => (bets[r] ?? 0) >= posted + cost);
-  if (!matched.length || s.holding.some(r => positions[r] === undefined)) return null;
+  const short = s.short ?? [];
+  if (!matched.length && !(short.length && high < big && posted + cost === big)) return null;
+  if (s.holding.some(r => positions[r] === undefined)) return null;
   // Una entrada por 1 BB seguida de una subida. Incluir al jugador que aún
   // puede responder, sin sumar al bote fichas que todavía no ha pagado.
-  const pending = s.holding.filter(r => positions[r]! < me && !matched.includes(r));
-  if (pending.length && (jam || high <= big || matched.length !== 1 ||
+  const pending = s.holding.filter(r => (s.repeat || positions[r]! < me) && !matched.includes(r) && !short.includes(r));
+  if (pending.length && (s.repeat || (jam && pending.length !== 1) || high <= big || matched.length !== 1 ||
       positions[matched[0]]! >= me || pending.some(r => bets[r] !== big ||
         positions[r]! >= positions[matched[0]]!))) return null;
-  if (high === big && !jam && matched.length < 2) return null;
+  if (high === big && !jam && !short.length && matched.length < 2) return null;
   if (jam && matched.length > 3) return null;
   if (Object.entries(bets).some(([r,v]) => v >= posted + cost && !matched.includes(r as Rival))) return null;
   // Excluir del bote elegible toda ficha que exceda nuestro máximo. Omitir
   // antes no confirmados es conservador. No sumar otra vez las ciegas.
   const eligible = Object.values(bets).reduce((sum,v) => sum + Math.min(v,posted+cost),posted);
   if (eligible <= 0) return null;
-  return {hero,board,pot:eligible,cost,opponents:matched.length + pending.length,
-    kind:jam ? "allin" : high === big ? "limp" : "raised"};
+  return {hero,board,pot:eligible,cost,opponents:matched.length + pending.length + short.length,
+    ...(short.length ? {contested:[posted+cost,...Object.values(bets)].reduce(
+      (sum,v)=>sum+Math.min(v,...short.map(r=>bets[r]!)),0)} : {}),
+    kind:jam ? "allin" : high <= big ? "limp" : "raised"};
 }
 
 export function fieldDecision(q: FieldAsk) {
@@ -96,7 +101,9 @@ export function* fieldSteps(q: FieldAsk) {
       minSamples:4000,maxSamples:4000,seed:287+i}));
   }
   const low = Math.max(0,Math.min(...samples.map(s=>s.equity-2*s.stdError)));
-  const high = Math.min(1,Math.max(...samples.map(s=>s.equity+2*s.stdError)));
+  let high = Math.min(1,Math.max(...samples.map(s=>s.equity+2*s.stdError)));
+  // Cota superior para retirarse: incluso ganando siempre la parte lateral.
+  if (q.contested) high = 1 - (1-high)*q.contested/(q.pot+q.cost);
   // Margen adicional cuando quedan calles. No confundir equity con EV resuelto.
   const buffer = q.kind === "allin" || q.board.length === 5 ? 0 : .04;
   const action = low > price + buffer ? "call" : high < price ? "fold" : null;

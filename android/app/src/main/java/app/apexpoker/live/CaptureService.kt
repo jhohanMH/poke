@@ -183,6 +183,7 @@ class CaptureService : Service() {
     private fun render() {
         val background = CapturePlugin.current.get()?.background != false
         val text = when {
+            Diagnostic.error.isNotEmpty() -> "Grabación detenida · Revisa diagnóstico"
             projection == null -> "Reautoriza en ApexPoker"
             firstSecond -> "leyendo…"
             retrying -> "Reintentando…"

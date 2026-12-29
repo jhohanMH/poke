@@ -46,11 +46,12 @@ internal object Diagnostic {
     @Synchronized fun stop() {
         val dir = folder ?: return
         folder = null
+        val oldBitmap = bitmap
+        bitmap = null
         io.execute {
             runCatching { video?.close() }.onFailure { error = it.toString() }
             video = null
-            bitmap?.recycle()
-            bitmap = null
+            oldBitmap?.recycle()
             runCatching { events(dir).appendText(JSONObject().put("end",SystemClock.elapsedRealtime()).put("error",error).toString()+"\n") }
         }
     }
@@ -62,7 +63,7 @@ internal object Diagnostic {
         stop()
     }
 
-    fun event(data: JSONObject) {
+    @Synchronized fun event(data: JSONObject) {
         val dir = folder ?: return
         val now = SystemClock.elapsedRealtime()
         io.execute {
@@ -119,6 +120,48 @@ internal object Diagnostic {
         } catch (e: Exception) { busy.set(false); fail(dir,e) }
     }
 
+    // Un subtítulo solo para una imagen codificada con observación del mismo id.
+    private fun subtitles(dir: File, zip: ZipOutputStream) {
+        val frames = File(dir,"frames.csv")
+        if (!frames.exists() || !events(dir).exists()) return
+        fun time(t: Long) = String.format(java.util.Locale.ROOT,"%02d:%02d:%02d,%03d",
+            t/3600000,t/60000%60,t/1000%60,t%1000)
+        events(dir).bufferedReader().use { input ->
+            fun next(): JSONObject? {
+                while (true) {
+                    val line = input.readLine() ?: return null
+                    val obj = runCatching { JSONObject(line) }.getOrNull()
+                    if (obj != null && obj.has("frame")) return obj
+                }
+            }
+            var obs = next()
+            var current = ""
+            var n = 0
+            frames.useLines { lines ->
+                for (line in lines) {
+                    val row = line.split(',')
+                    if (row.size != 5) continue
+                    val id = row[0].toLongOrNull() ?: continue
+                    val ms = (row[2].toLongOrNull() ?: continue)/1000
+                    while ((obs?.optLong("frame") ?: Long.MAX_VALUE) < id) obs = next()
+                    val event = obs ?: break
+                    if (event.optLong("frame") != id) continue
+                    if (current != row[1]) {
+                        if (current.isNotEmpty()) zip.closeEntry()
+                        current = row[1]
+                        zip.putNextEntry(ZipEntry(dir.name+"/"+current.substringBeforeLast('.')+".srt"))
+                        n = 0
+                    }
+                    val label = listOf(event.optString("action"),event.optString("reason"))
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    val cue = "${++n}\n${time(ms)} --> ${time(ms+124)}\n$id  $label\n\n"
+                    zip.write(cue.toByteArray())
+                }
+            }
+            if (current.isNotEmpty()) zip.closeEntry()
+        }
+    }
+
     fun files(c: Context, uri: Uri?, done: (String?)->Unit) {
         io.execute {
             try {
@@ -127,6 +170,7 @@ internal object Diagnostic {
                 if (uri == null) dirs.forEach { check(it.deleteRecursively()) }
                 else ZipOutputStream(requireNotNull(c.contentResolver.openOutputStream(uri)).buffered()).use { zip ->
                     zip.setLevel(0)
+                    for (dir in dirs) subtitles(dir,zip)
                     for (dir in dirs) for (f in dir.listFiles().orEmpty()) {
                         zip.putNextEntry(ZipEntry(dir.name+"/"+f.name))
                         f.inputStream().use { it.copyTo(zip,65536) }
@@ -192,7 +236,7 @@ private class Segment(val file: File,val w: Int,val h: Int,val start: Long) {
     }
     fun close() {
         try {
-            if (running) { codec.signalEndOfInputStream(); drain(true) }
+            if (running) { codec.signalEndOfInputStream(); drain(true); check(ids.isEmpty()) }
         } finally {
             runCatching { codec.stop() }
             codec.release()

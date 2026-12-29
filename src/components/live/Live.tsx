@@ -374,7 +374,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
     read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
     cards.length < 2 ? "cartas" : !table ? (loading ? "cargando" : "sin tabla") :
-    read.repeat && adding ? "segunda acción" :
+    read.repeat && adding && !field ? "segunda acción sin confirmar" :
     cards.length === 2 && blindConflict(read) ? "ciegas incompatibles" :
     read.fieldPending ? "confirmando bote" :
     field ? (result ? "equidad sin margen" : estimate?.key === fieldKey ? "error de equidad" : "calculando equidad") :
@@ -386,6 +386,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     "rivales=" + read.holding.join(""), "pago=" + (read.control ?? data.amounts.call ?? "?"),
     "bote=" + (data.amounts.pot ?? "?"), "fichas=" + (data.amounts.stack ?? read.setupStack ?? "?"),
     "apuestas=" + JSON.stringify(read.bets ?? {}),
+    "aportado=" + (read.paid ?? "?"), "cortas=" + (read.short?.join("") ?? ""),
   ].join(" ") : "";
   const config = [
     manual ? "manual" : "auto", "BB=" + (data.amounts.blind ?? "pendiente"),

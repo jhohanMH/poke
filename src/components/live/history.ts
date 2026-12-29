@@ -44,6 +44,8 @@ export class LiveHistory {
   private flopStack?: number;
   private flopRival?: string;
   private preflopTurn = false;
+  private initial?: { stack:number; forced:number; cost:number; big:number; me:number };
+  private checked?: { pot:number; stack:number; rivals:Rival[] };
   private away = 0;
   private returned = false;
 
@@ -60,6 +62,25 @@ export class LiveHistory {
         this.away = 0;
       } else this.away++;
       s.repeat = this.returned;
+      delete s.paid;
+      if (s.turn && !s.transition && !s.pendingLevel && s.blinds?.format === "torneo" &&
+          s.setupStack && s.ring && s.bets && !s.rejected.some(x => x.startsWith("apuesta"))) {
+        const {big,small} = s.blinds;
+        const me = s.ring.me;
+        const forced = me === 7 ? big : me === 6 ? small : 0;
+        const high = Math.max(big,...Object.values(s.bets));
+        const cost = s.amounts.call;
+        if (!s.repeat && cost !== undefined && cost >= 0 && cost < s.setupStack && cost+forced === high) {
+          this.initial ??= {stack:s.setupStack,forced,cost,big,me};
+        }
+        const a = this.initial;
+        if (s.repeat && a && a.big === big && a.me === me) {
+          const delta = a.stack - s.setupStack;
+          const paid = a.forced + delta;
+          if (Number.isSafeInteger(delta) && delta >= a.cost && high > paid &&
+              (s.control === "allin" ? high >= paid+s.setupStack : cost === high-paid)) s.paid = paid;
+        }
+      }
     }
     if (count >= 5 && s.holding.length > 1) this.multi = true;
     s.multiway = this.multi;
@@ -78,6 +99,13 @@ export class LiveHistory {
       ? JSON.stringify([count,s.holding,s.amounts.call,s.amounts.stack,s.amounts.pot,s.blinds]) : "";
     s.fieldPending = !!(s.multiway || s.priceOnly) && (!price || price !== this.fieldPrice);
     this.fieldPrice = price;
+    if (count === 5 && this.multi && s.turn && stack && stack === s.setupStack && s.amounts.pot) {
+      if (!s.fieldPending && s.holding.length > 1 && s.amounts.call === 0)
+        this.checked ??= {stack,pot:s.amounts.pot,rivals:[...s.holding]};
+      const a = this.checked;
+      if (a && a.stack === stack && s.holding.length === 1 && a.rivals.includes(r) &&
+          s.amounts.call && a.pot + s.amounts.call === s.amounts.pot) s.priceOnly = true;
+    }
     if (!this.multi && this.start?.count === count && s.amounts.stack !== undefined &&
         s.amounts.stack < this.start.stack && s.amounts.call) s.needsPut = true;
     const d = count >= 5 && !this.multi ? observed(s, count) : null;

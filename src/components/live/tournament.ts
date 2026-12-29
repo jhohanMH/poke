@@ -36,7 +36,7 @@ function advice(table: PreflopTable, me: number, before: readonly PreflopAct[], 
  * completar la ciega obligatoria. Verificar el total antes de asumir subida. */
 export function liveLine(read: LiveTable, me: number, table: PreflopTable): PreflopAct[] | null {
   const { ring, blinds, bets, holding, control } = read;
-  if (!ring || me !== ring.me || me < 0 || !blinds || !bets || read.repeat || blindConflict(read) ||
+  if (!ring || me !== ring.me || me < 0 || !blinds || !bets || read.repeat || read.short?.length || blindConflict(read) ||
       !holding.length || holding.some(r => ring.positions[r] === undefined)) return null;
   const {big,small} = blinds;
   const paid = me === 6 ? small : me === 7 ? big : 0;
