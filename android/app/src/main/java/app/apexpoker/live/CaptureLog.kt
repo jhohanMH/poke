@@ -20,6 +20,7 @@ internal object CaptureLog {
     }
 
     fun recordBatch(context: Context, messages: List<String>) {
+        if (Diagnostic.active) messages.forEach { Diagnostic.event(org.json.JSONObject().put("log",it)) }
         val time = LocalDateTime.now().format(format)
         val path = File(context.noBackupFilesDir, "capture.log")
         io.execute {

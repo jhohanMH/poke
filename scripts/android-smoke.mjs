@@ -89,6 +89,9 @@ try {
   await click("En vivo");
   await acceptProjection();
   await waitFor(() => log().includes("Estado=live"), "No arrancó el servicio");
+  await click("Diagnóstico");
+  await click("Grabar sesión de diagnóstico");
+  await waitFor(()=>log().includes("Diagnóstico activo"),"No arrancó el diagnóstico");
   shell("am", "start", "-W", "-a", "android.settings.SETTINGS");
   await waitFor(() => log().includes("Primer fotograma procesado: 69 recortes"), "No llegó el primer lote");
   const frames = () => Number([...log().matchAll(/JS=(\d+)/g)].at(-1)?.[1] ?? 0);
@@ -108,6 +111,9 @@ try {
   assert.match(window, /\bSECURE\b/);
   assert.doesNotMatch(log(), /Servicio destruido|Recuperación:/);
   open();
+  await click("Finalizar grabación");
+  await waitFor(()=>shell("run-as",pkg,"ls","-R","no_backup/sessions").includes("frames.csv"),"No se escribió vídeo");
+  await click("Volver");
   await click("Copiar registro");
   await waitFor(() => log().includes("Copiar registro"), "No se pudo solicitar el registro");
   await click("Detener");

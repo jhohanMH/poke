@@ -190,10 +190,11 @@ class CaptureService : Service() {
             else -> message
         }
         // La vista propia tiene controles en el tercio inferior. Al salir se muestra siempre.
-        bar?.render(text, firstSecond || background)
+        bar?.render(if (Diagnostic.active) "● Grabando diagnóstico" else text, firstSecond || background)
     }
 
     private fun releaseProjection() {
+        Diagnostic.stop()
         val previous = projection
         projection = null
         main.removeCallbacksAndMessages(null)

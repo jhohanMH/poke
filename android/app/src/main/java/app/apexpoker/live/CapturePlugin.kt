@@ -179,6 +179,55 @@ class CapturePlugin : Plugin() {
         call.resolve()
     }
 
+    @PluginMethod fun diagnostic(call: PluginCall) {
+        main.post {
+            try {
+                when (call.getString("op")) {
+                    "start" -> {
+                        check(attached && resumed) { "Abre En vivo primero" }
+                        Diagnostic.start(context)
+                        log("Diagnóstico activo")
+                    }
+                    "stop" -> Diagnostic.stop()
+                    "delete" -> {
+                        check(!Diagnostic.active)
+                        files(call,null)
+                        return@post
+                    }
+                    "export" -> {
+                        check(!Diagnostic.active)
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_TITLE,"ApexPoker-${System.currentTimeMillis()}.zip")
+                        }
+                        startActivityForResult(call,intent,"exportResult")
+                        return@post
+                    }
+                }
+                call.resolve(JSObject().put("active",Diagnostic.active).put("error",Diagnostic.error))
+            } catch (e: Exception) { call.reject(e.message ?: "Error de diagnóstico") }
+        }
+    }
+
+    private fun files(call: PluginCall, uri: Uri?) {
+        Diagnostic.files(context,uri) { error ->
+            if (error == null) call.resolve() else call.reject(error)
+        }
+    }
+
+    @ActivityCallback private fun exportResult(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) call.reject("Exportación cancelada")
+        else files(call,uri)
+    }
+
+    @PluginMethod fun observation(call: PluginCall) {
+        Diagnostic.event(call.data)
+        call.resolve()
+    }
+
     @PluginMethod fun copyLog(call: PluginCall) {
         log("Copiar registro")
         CaptureLog.snapshot { text ->

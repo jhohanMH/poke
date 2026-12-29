@@ -149,6 +149,8 @@ export interface LiveTable {
   fieldPending?: boolean;
   closings?: Partial<Record<number, Move[]>>;
   repeat?: boolean;
+  paid?: number;
+  short?: Rival[];
   needsPut?: boolean;
   control?: "check" | "allin";
   transition?: boolean;

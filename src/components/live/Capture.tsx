@@ -18,7 +18,7 @@ type NativeZone = Roi & { w: number; h: number };
 type Frame = { id: string; crops: (string | null)[] };
 declare global {
   interface Window {
-    __apexFrame?: (crops: (string | null)[]) => boolean;
+    __apexFrame?: (crops: (string | null)[], frame?:number, recording?:boolean) => boolean;
   }
 }
 type ServiceState = "live" | "retry" | "restart" | "stopped";
@@ -26,6 +26,8 @@ const native = registerPlugin<{
   start(options: { zones: NativeZone[] }): Promise<void>;
   stop(): Promise<void>;
   rejected(options: { detail: string }): Promise<void>;
+  diagnostic(options:{op:string}):Promise<{active:boolean;error?:string}>;
+  observation(data:Record<string,unknown>):Promise<void>;
   copyLog(): Promise<void>;
   shouldResume(): Promise<{ resume: boolean }>;
   update(options: { text?: string; zones?: NativeZone[]; config?: string }): Promise<void>;
@@ -156,6 +158,7 @@ export class LiveReader {
     return cards.map((c, i) => {
       const evidence = hand?.evidence[i];
       return {
+        confidence: readings[i].confidence,
         card: evidence?.card ?? c,
         uncertain: filled(c, i) && (!evidence || doubtful(evidence) || readings[i].confidence < SURE || readings[i].card !== evidence.card),
       };
@@ -212,6 +215,8 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
   const [edit, setEdit] = useState(false);
   const onLost = useEffectEvent(invalidate);
   const onRead = useEffectEvent(receive);
+  const zonesForLog = useEffectEvent(() => ({design,zones}));
+  const snapshot = useEffectEvent(() => ({action:text,config}));
   const onFrame = useEffectEvent(() => advance?.());
 
   const start = useCallback(async () => {
@@ -232,7 +237,8 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     let enabled = false;
     let reader = new LiveReader();
     let handle: PluginListenerHandle | undefined;
-    window.__apexFrame = crops => {
+    let hand=1, turn=0, playing=false, last="";
+    window.__apexFrame = (crops,frame,recording) => {
       if (!alive || !enabled) return false;
       try {
         const at = performance.now();
@@ -240,6 +246,19 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
         // El WebView oculto puede dejar de pintar. Confirmar el lote sin esperar al repintado.
         flushSync(() => onRead(slots, table));
         onFrame();
+        if (!slots) { hand++; playing=false; }
+        if (table?.turn && !playing) turn++;
+        playing=!!table?.turn;
+        if (recording) {
+          const {action,config}=snapshot();
+          const reason=config.match(/espera=(.*?) cartas=/)?.[1] ?? "";
+          const stamp=JSON.stringify([hand,turn,playing,action,reason,table?.paid]);
+          void native.observation({frame,hand,turn,action,config,reason,slots,table,
+            call:table?.amounts.call,stack:table?.setupStack,pot:table?.amounts.pot,
+            position:table?.ring?.me,paid:table?.paid,summary:stamp!==last,
+            zones:stamp!==last ? zonesForLog() : undefined});
+          last=stamp;
+        }
         return true;
       } catch {
         flushSync(onLost);
@@ -304,6 +323,7 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     </div>
   );
   const controls = <>
+    <Diagnostics live={status==="live"} />
     <button onClick={() => void native.copyLog().then(() => setCopy("Registro copiado"), () => setCopy("Error al copiar"))}>{copy}</button>
     {status === "live" && <>
       <button onClick={() => setEdit(true)}>Ajustar zonas</button>
@@ -340,4 +360,37 @@ export function useCapture(receive: (result: Observation, table: LiveTable | nul
     </div>}
   </>;
   return { controls, gate };
+}
+
+function Diagnostics({live}:{live:boolean}) {
+  const [opened,open]=useState(false);
+  const [recording,setRecording]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  async function run(op:string) {
+    if (op==="delete" && !confirm("¿Eliminar todas las sesiones de diagnóstico locales?")) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const result=await native.diagnostic({op});
+      setRecording(!!result?.active);
+      setNotice(op==="export" ? "ZIP guardado" : op==="delete" ? "Sesiones eliminadas" : result?.error ?? "");
+    } catch(e) { setNotice(e instanceof Error?e.message:"Error de diagnóstico"); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <button onClick={()=>{open(true);void run("status");}}>Diagnóstico</button>
+    {opened && <div role="dialog" aria-label="Diagnóstico" className="fixed inset-0 z-40 overflow-auto bg-felt p-6 text-base">
+      <h2 className="text-xl font-bold">Diagnóstico del torneo</h2>
+      <p className="my-4">Al grabar se guarda la pantalla completa en segundo plano, incluidos nombres, cartas y notificaciones. Sin audio ni envío automático. Activa No molestar y evita abrir otras aplicaciones. Usa esta opción solo donde esté permitido.</p>
+      <p>La barra mostrará el estado de grabación. Las sugerencias quedarán en el registro para revisarlas después. Calcula 1,35 GB por hora más espacio para exportar.</p>
+      <div className="my-5 grid gap-3">
+        {live && <button disabled={busy} className="rounded-xl bg-accent p-3 font-bold text-felt" onClick={()=>void run(recording?"stop":"start")}>{recording?"Finalizar grabación":"Grabar sesión de diagnóstico"}</button>}
+        <button disabled={busy||recording} onClick={()=>void run("export")}>Exportar sesiones cerradas (ZIP)</button>
+        <button disabled={busy||recording} onClick={()=>void run("delete")}>Eliminar sesiones locales</button>
+        <p role="status">{busy?"Procesando…":notice || (recording?"Grabación activa. Vuelve a la mesa.":"")}</p>
+        <button disabled={busy} onClick={()=>open(false)}>Volver</button>
+      </div>
+    </div>}
+  </>;
 }

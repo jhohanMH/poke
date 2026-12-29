@@ -156,7 +156,11 @@ internal class FramePump(
             sentAt = now
             worker.post {
                 try {
-                    val data = input.acquireLatestImage()?.use { regions.encode(it, full) }
+                    val id = SystemClock.elapsedRealtime()
+                    val data = input.acquireLatestImage()?.use {
+                        Diagnostic.frame(it,id)
+                        regions.encode(it, full)
+                    }
                     main.post {
                         if (closed || regions !== crops || data == null ||
                             !plugin.background || !plugin.attached) {
@@ -164,7 +168,7 @@ internal class FramePump(
                         } else {
                             lastImage = SystemClock.elapsedRealtime()
                             received++
-                            send(plugin, data, regions)
+                            send(plugin, data, regions,id)
                         }
                     }
                 } catch (e: Exception) {
@@ -177,7 +181,7 @@ internal class FramePump(
         }
     }
 
-    private fun send(plugin: CapturePlugin, data: String, regions: CardCrops) {
+    private fun send(plugin: CapturePlugin, data: String, regions: CardCrops,id: Long) {
         val webView = plugin.getBridge().webView
         if (webView.url?.startsWith("https://localhost/") != true) {
             finish()
@@ -189,7 +193,7 @@ internal class FramePump(
         payload = data.length
         evaluating = webView
         try {
-            webView.evaluateJavascript("window.__apexFrame($data)") { result ->
+            webView.evaluateJavascript("window.__apexFrame($data,$id,${Diagnostic.active})") { result ->
                 webMs = SystemClock.elapsedRealtime() - dispatch
                 if (closed || evaluating !== webView) return@evaluateJavascript
                 evaluating = null
