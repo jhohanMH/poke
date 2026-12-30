@@ -236,6 +236,7 @@ export class TableReader {
   private lastStack?: number;
   private level?: Blinds;
   private lastPrice = "";
+  private anteProof = "";
 
   private posted = new PostedLevel();
 
@@ -249,7 +250,7 @@ export class TableReader {
 
   newHand() {
     this.posted = new PostedLevel();
-    this.previous = this.lastPrice = this.lastBlinds = "";
+    this.previous = this.lastPrice = this.lastBlinds = this.anteProof = "";
     this.lastStack = undefined;
   }
 
@@ -397,6 +398,8 @@ export class TableReader {
           }
         }
       }
+      const previousProof = this.anteProof;
+      this.anteProof = "";
       if (ring && level?.format === "torneo" && level.ante > 0) {
         const expected = level.ante * (1 + Object.keys(ring.positions).length);
         const tile = px[38];
@@ -408,8 +411,14 @@ export class TableReader {
           const result = this.reader.readLive(total,{x:0,y:0,width:total.width,height:total.height},"yellow",SURE);
           const posted = ring.me === 7 ? level.big : ring.me === 6 ? level.small : 0;
           const predicted = Object.values(bets).reduce((sum,v)=>sum+v,expected+posted);
-          if (!result.raw?.endsWith("K") && accepted("pot",result) === predicted)
+          // Solo prolongar una confirmación fuerte si se siguen leyendo exactamente
+          // los mismos dígitos con las mismas apuestas, nivel, asientos y pago.
+          const proof = JSON.stringify([key,ring,level,bets,control,observedCall,result.raw]);
+          if (!result.raw?.endsWith("K") && result.value === predicted &&
+              (result.confidence >= SURE || (result.confidence >= .84 && previousProof === proof))) {
             confirmedAntes = expected;
+            this.anteProof = proof;
+          }
         }
       }
       const price = JSON.stringify([key,control,amounts,bets,skippedBlind,confirmedAntes]);
@@ -433,7 +442,7 @@ export class TableReader {
       }
       this.lastPrice = price;
     } else {
-      this.lastPrice = "";
+      this.lastPrice = this.anteProof = "";
       if (turn && !postflop) control = actionControl(px[8]);
     }
     const ids = (row: typeof seats) => RIVALS.filter((_,i)=>row[i].occupied).join("");

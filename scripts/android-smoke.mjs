@@ -101,7 +101,8 @@ try {
     shell("input", "swipe", "300", a, "300", b, "400");
     await sleep(1100);
   }
-  assert.ok(frames() > first + 2, "El WebView dejó de procesar recortes");
+  // El contador JS se publica cada cinco segundos, incluso en emuladores lentos.
+  await waitFor(() => frames() > first + 2, "El WebView dejó de procesar recortes");
   assert.match(log(), /Barra FLAG_SECURE=true/);
   // Los paneles blancos de Ajustes no son cartas ni justifican instrucciones de juego.
   assert.match(log(), /Mensaje de barra=Buscando mesa/);
