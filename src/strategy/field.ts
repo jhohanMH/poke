@@ -43,7 +43,17 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
         call <= 0 || call >= stack || pot <= call || s.holding.some(r => s.amounts[r] === 0)) return null;
     return {hero,board,pot,cost:call,opponents:s.holding.length,kind:"postflop"};
   }
-  if (!s.ring) return null;
+  if (!s.ring) {
+    if (!s.pricePre || !call || !s.bets || !s.setupStack || call >= s.setupStack || s.control) return null;
+    const paid = s.paid ?? 0;
+    const high = paid+call;
+    const matched = s.holding.filter(r=>s.bets?.[r] === high);
+    if (!matched.length || Math.max(...Object.values(s.bets)) !== high ||
+        Object.values(s.bets).filter(v=>v===high).length !== matched.length ||
+        (s.repeat && matched.length !== s.holding.length)) return null;
+    return {hero,board,cost:call,kind:"raised",opponents:matched.length,
+      pot:Object.values(s.bets).reduce((sum,v)=>sum+v,paid)};
+  }
   const {big,small} = s.blinds;
   const {me,positions} = s.ring;
   const {bets,setupStack} = s;
@@ -58,7 +68,8 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   // Solo contar como participantes confirmados a quienes cubren el precio.
   // Un dorso detrás de nosotros no demuestra que ese jugador haya pagado.
   const matched = s.holding.filter(r => (bets[r] ?? 0) >= posted + cost);
-  const short = s.short ?? [];
+  const short = jam && s.repeat ? s.holding.filter(r=>s.amounts[r]===0 &&
+    (bets[r] ?? 0)>0 && bets[r]! < posted+cost) : s.short ?? [];
   if (!matched.length && !(short.length && high < big && posted + cost === big)) return null;
   if (s.holding.some(r => positions[r] === undefined)) return null;
   // Una entrada por 1 BB seguida de una subida. Incluir al jugador que aún
@@ -68,7 +79,7 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
       positions[matched[0]]! >= me || pending.some(r => bets[r] !== big ||
         positions[r]! >= positions[matched[0]]!))) return null;
   if (high === big && !jam && !short.length && matched.length < 2) return null;
-  if (jam && matched.length > 3) return null;
+  if (jam && matched.length > 4) return null;
   if (Object.entries(bets).some(([r,v]) => v >= posted + cost && !matched.includes(r as Rival))) return null;
   // Excluir del bote elegible toda ficha que exceda nuestro máximo. Omitir
   // antes no confirmados es conservador. No sumar otra vez las ciegas.

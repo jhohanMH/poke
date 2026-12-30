@@ -183,7 +183,6 @@ class CaptureService : Service() {
     private fun render() {
         val background = CapturePlugin.current.get()?.background != false
         val text = when {
-            Diagnostic.error.isNotEmpty() -> "Grabación detenida · Revisa diagnóstico"
             projection == null -> "Reautoriza en ApexPoker"
             firstSecond -> "leyendo…"
             retrying -> "Reintentando…"
@@ -191,7 +190,7 @@ class CaptureService : Service() {
             else -> message
         }
         // La vista propia tiene controles en el tercio inferior. Al salir se muestra siempre.
-        bar?.render(if (Diagnostic.active) "● Grabando diagnóstico" else text, firstSecond || background)
+        bar?.render(if (Diagnostic.active) "●  $text" else if (Diagnostic.error.isNotEmpty()) "⚠  $text" else text, firstSecond || background)
     }
 
     private fun releaseProjection() {

@@ -44,7 +44,7 @@ export class LiveHistory {
   private flopStack?: number;
   private flopRival?: string;
   private preflopTurn = false;
-  private initial?: { stack:number; forced:number; cost:number; big:number; me:number };
+  private initial?: { rounded?:boolean; stack:number; forced:number; cost:number; big:number; me:number };
   private checked?: { pot:number; stack:number; rivals:Rival[] };
   private away = 0;
   private returned = false;
@@ -64,21 +64,31 @@ export class LiveHistory {
       s.repeat = this.returned;
       delete s.paid;
       if (s.turn && !s.transition && !s.pendingLevel && s.blinds?.format === "torneo" &&
-          s.setupStack && s.ring && s.bets && !s.rejected.some(x => x.startsWith("apuesta"))) {
+          s.setupStack && s.bets && !s.rejected.some(x => x.startsWith("apuesta"))) {
         const {big,small} = s.blinds;
-        const me = s.ring.me;
+        const me = s.ring?.me ?? -1;
         const forced = me === 7 ? big : me === 6 ? small : 0;
         const high = Math.max(big,...Object.values(s.bets));
         const cost = s.amounts.call;
-        if (!s.repeat && cost !== undefined && cost >= 0 && cost < s.setupStack && cost+forced === high) {
-          this.initial ??= {stack:s.setupStack,forced,cost,big,me};
+        // Sin posición, solo comparar el precio ante BB y una subida verificadas.
+        const open = !s.ring && s.visibleLevel && high > big && cost === high &&
+          Object.keys(s.bets).length === 2 && [big,high].every(v=>s.holding.some(r=>s.bets?.[r] === v));
+        if (!s.repeat && open) s.pricePre = true;
+        if (!s.repeat && (s.ring || open) && cost !== undefined && cost >= 0 && cost < s.setupStack && cost+forced === high) {
+          this.initial ??= {rounded:s.roundedStack,stack:s.setupStack,forced,cost,big,me};
         }
         const a = this.initial;
         if (s.repeat && a && a.big === big && a.me === me) {
-          const delta = a.stack - s.setupStack;
+          let delta = a.stack - s.setupStack;
+          // Dos saldos con centésimas de K pierden hasta 9 fichas en la resta.
+          if (a.rounded && s.roundedStack && cost && high-cost === a.forced+a.cost &&
+              Math.abs(delta-a.cost)<10) delta = a.cost;
           const paid = a.forced + delta;
           if (Number.isSafeInteger(delta) && delta >= a.cost && high > paid &&
-              (s.control === "allin" ? high >= paid+s.setupStack : cost === high-paid)) s.paid = paid;
+              (s.control === "allin" ? high >= paid+s.setupStack : cost === high-paid)) {
+            s.paid = paid;
+            if (!s.ring && s.visibleLevel && cost && high === paid+cost) s.pricePre = true;
+          }
         }
       }
     }

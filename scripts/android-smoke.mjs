@@ -105,6 +105,7 @@ try {
   assert.match(log(), /Barra FLAG_SECURE=true/);
   // Los paneles blancos de Ajustes no son cartas ni justifican instrucciones de juego.
   assert.match(log(), /Mensaje de barra=Buscando mesa/);
+  assert.match(log(), /Texto grabando=●  Buscando mesa/);
   assert.doesNotMatch(log(), /Mensaje de barra=(?!Buscando mesa)/);
   const window = shell("dumpsys", "window", "windows").split(/Window #\d+ /).find(w => w.includes("ApexPoker En vivo") && w.includes("APPLICATION_OVERLAY"));
   assert.ok(window, "No se encontró la ventana de la barra");

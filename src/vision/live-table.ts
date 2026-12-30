@@ -150,6 +150,8 @@ export interface LiveTable {
   closings?: Partial<Record<number, Move[]>>;
   repeat?: boolean;
   paid?: number;
+  roundedStack?: boolean;
+  pricePre?: boolean;
   short?: Rival[];
   needsPut?: boolean;
   control?: "check" | "allin";
@@ -278,10 +280,12 @@ export class TableReader {
     const amounts: Amounts = {};
     const rejected: string[] = [];
     const failures: NonNullable<LiveTable["failures"]> = [];
+    let roundedStack = false;
     const read = (field: Field, index: number, colour: TextColour, bubble = false) => {
       const tile = px[index];
       const result = this.reader.readLive(tile, { x:0, y:0, width:tile.width, height:tile.height }, colour, SURE,
         level?.format === "torneo" && colour === "white" && !bubble);
+      if (field === "stack") roundedStack = /[.,]\d{2}K$/i.test(result.raw);
       const value = accepted(field, result);
       if (value === undefined) {
         const reason = result.value === null ? "ilegible" : result.confidence < SURE ? "conf." + result.confidence.toFixed(4) : "inválido";
@@ -340,7 +344,7 @@ export class TableReader {
       else if (!control) read("call",8,"button");
       for (const [i,r] of RIVALS.entries()) {
         if (!seats[i].occupied && !seats[i].holding) continue;
-        if (amounts.call && level && amounts.call > level.big * 1.3) {
+        if (control === "allin" || (amounts.call && level && amounts.call > level.big * 1.3)) {
           read(r,four && i === 1 ? 41 : four && i === 7 ? 44 : 10+i,"white");
         }
         const index = four && i === 1 ? 56 : four && i === 7 ? 57 : 47+i;
@@ -392,7 +396,7 @@ export class TableReader {
     const ids = (row: typeof seats) => RIVALS.filter((_,i)=>row[i].occupied).join("");
     const dealer = (heroDeals ? "0" : "") + RIVALS.filter((_,i)=>seats[i].dealer).join("");
     const seatTrace = ids(rawSeats) + "/" + ids(seats) + " botón=" + (dealer || "?");
-    return { seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
+    return { roundedStack, seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
       blinds:activeOnly ? level : confirmed, turn, control, observedCall, short:stable && (amounts.call || control) ? short : [], bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

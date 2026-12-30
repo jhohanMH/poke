@@ -45,7 +45,10 @@ internal class CaptureBar(context: Context, screenHeight: Int) {
     }
 
     fun render(message: String, visible: Boolean) {
-        if (label.text != message) label.text = message
+        if (label.text != message) {
+            label.text = message
+            if (Diagnostic.active) CaptureLog.record(label.context, "Texto grabando=${label.text}")
+        }
         label.visibility = if (visible) View.VISIBLE else View.GONE
     }
 

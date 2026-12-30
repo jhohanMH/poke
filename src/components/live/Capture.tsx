@@ -383,7 +383,7 @@ function Diagnostics({live}:{live:boolean}) {
     {opened && <div role="dialog" aria-label="Diagnóstico" className="fixed inset-0 z-40 overflow-auto bg-felt p-6 text-base">
       <h2 className="text-xl font-bold">Diagnóstico del torneo</h2>
       <p className="my-4">Al grabar se guarda la pantalla completa en segundo plano, incluidos nombres, cartas y notificaciones. Sin audio ni envío automático. Activa No molestar y evita abrir otras aplicaciones. Usa esta opción solo donde esté permitido.</p>
-      <p>La barra mostrará el estado de grabación. Las sugerencias quedarán en el registro para revisarlas después. Calcula 1,35 GB por hora más espacio para exportar.</p>
+      <p>● indica grabación junto al consejo. ⚠ indica un fallo de grabación. Las sugerencias también se guardan para revisión. Calcula 1,35 GB por hora más espacio para exportar.</p>
       <div className="my-5 grid gap-3">
         {live && <button disabled={busy} className="rounded-xl bg-accent p-3 font-bold text-felt" onClick={()=>void run(recording?"stop":"start")}>{recording?"Finalizar grabación":"Grabar sesión de diagnóstico"}</button>}
         <button disabled={busy||recording} onClick={()=>void run("export")}>Exportar sesiones cerradas (ZIP)</button>

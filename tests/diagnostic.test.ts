@@ -46,3 +46,12 @@ test("23:13:17 tras pasar contra tres queda un rival y el precio explica el camb
   s.amounts.pot=27400;
   next();expect(next()).toBeNull();
 });
+
+test("vídeo 2, 14 s. Las centésimas de K no sustituyen al precio exacto",()=>{
+  const base={ring:null,visibleLevel:true,roundedStack:true,blinds:{format:"torneo" as const,big:1000,small:500,ante:125}};
+  const first=turn({...base,setupStack:50070,holding:["B","D","H","I"],bets:{H:1000,I:4938},amounts:{call:4938}});
+  const second=turn({...base,setupStack:45130,holding:["D","I"],bets:{D:8375,H:1000,I:8375},amounts:{call:3437}});
+  expect(back(first,second)).toMatchObject({pot:22688,cost:3437,opponents:2});
+  expect(second.paid).toBe(4938);
+  expect(back(first,{...second,paid:undefined,pricePre:false,roundedStack:false})).toBeNull();
+});
