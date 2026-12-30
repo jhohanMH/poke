@@ -354,7 +354,10 @@ export class TableReader {
         }
         const index = four && i === 1 ? 56 : four && i === 7 ? 57 : 47+i;
         const tile = px[index];
-        const result = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"white",SURE,level?.format === "torneo");
+        // La ficha del repartidor toca el borde inferior derecho de Apuesta I.
+        // La franja y=37..41 queda por debajo de los dígitos y parece un punto.
+        const height = r === "I" && seats[i].dealer && !four ? tile.height-5 : tile.height;
+        const result = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height},"white",SURE,level?.format === "torneo");
         const value = accepted(r,result);
         if (value !== undefined && value > 0) bets[r] = value;
         else if (result.raw) {
