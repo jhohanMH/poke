@@ -12,7 +12,7 @@ function turn(change: Partial<LiveTable> = {}): LiveTable {
 function back(first: LiveTable, second: LiveTable) {
   const h=new LiveHistory();
   h.observe(first,2);
-  for(let i=0;i<5;i++) h.observe(turn({turn:false}),2);
+  for(let i=0;i<5;i++) h.observe({...first,turn:false},2);
   h.observe(second,2);
   return fieldAsk(second,[0,1]);
 }
@@ -54,4 +54,13 @@ test("vídeo 2, 14 s. Las centésimas de K no sustituyen al precio exacto",()=>{
   expect(back(first,second)).toMatchObject({pot:22688,cost:3437,opponents:2});
   expect(second.paid).toBe(4938);
   expect(back(first,{...second,paid:undefined,pricePre:false,roundedStack:false})).toBeNull();
+});
+
+test("vídeo 1, 92 s. Cuatro rivales, uno no llega a cubrir el all-in",()=>{
+  const blinds={format:"torneo" as const,big:800,small:400,ante:100};
+  const first=turn({blinds,setupStack:9900,amounts:{call:800},bets:{E:400,F:800,I:800}});
+  const second=turn({blinds,setupStack:9100,holding:["A","E","F","I"],control:"allin",
+    amounts:{A:0,F:0},bets:{A:9900,E:11500,F:9800,I:11500}});
+  expect(back(first,second)).toMatchObject({pot:40300,cost:9100,opponents:4,contested:49000});
+  expect(back(first,{...second,amounts:{}})).toBeNull();
 });
