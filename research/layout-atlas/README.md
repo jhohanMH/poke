@@ -111,3 +111,19 @@ Las 21 anotaciones de f04573b preceden a la prueba. Nueve se reservaron para exa
 | v3 | 43 | 220 | 262 | 0 |
 
 En v3 se cuentan 20 diseños correctos, 10 flechas, 9 repartidores y 4 stacks del asiento superior. En el segundo 62 la placa superior muestra «Pareja» y no se reconoce el diseño. Los campos sin lector también puntúan como rechazos si están presentes. Quedan pendientes las cartas, el total, los importes a pagar y apostados, las ciegas, los relojes y las placas laterales. El cero de falsos solo describe esta muestra. La cobertura de cámara externa es insuficiente para reconstruir la mano. Este extractor de investigación no forma parte del APK.
+
+### Revisión temporal de diciembre de 2026
+
+El método original de fotograma único sigue disponible para reproducir las anotaciones. Para vídeo continuo usar una instancia de `StableExtractor` por grabación y llamar a `read(px, ms)` con los tiempos de presentación en milisegundos. `raw` sirve para comparar. `table` y `confirmed` exigen 500 ms de coincidencia por dato. Un salto superior a 250 ms reinicia la confirmación. Los relojes o las animaciones breves pueden no llegar a publicarse.
+
+Desde la raíz se ejecutan estas comprobaciones.
+
+```sh
+npx tsx research/layout-atlas/probar.mts v1=torneo.mp4 v2=cash.mp4 v3=camara.mp4
+npx tsx research/layout-atlas/flops.mts torneo.mp4 cash.mp4
+npx tsx research/layout-atlas/extras.mts torneo.mp4 cash.mp4
+```
+
+La prueba de flops usa 51 fotogramas por transición a 30 fps. Las referencias visuales se anotaron 1,4 segundos después del inicio. En las 12 transiciones se observan 5 o 6 cuadros erróneos sin filtrar y cero publicados tras la espera. Confirmar las tres cartas tarda entre 1067 y 1100 ms desde la primera carta en movimiento.
+
+La prueba de extras usa 12 imágenes de v1 y v2, con 42 valores visibles y 54 ausencias o rechazos esperados. Distingue retirada gris o activa, cinco importes habilitados, bote recogido y un lateral aislado. Dos laterales cortados en v1@448 quedan sin importe. Los ejemplos también se usaron para calibrar. Las cajas adicionales de la cámara externa quedan fuera de esta prueba. El atlas se ejecuta fuera de la APK y no pulsa botones.

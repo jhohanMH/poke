@@ -12,7 +12,7 @@ import { BCPOKER_MOBILE } from "@/vision/profiles/bcpoker-mobile";
 
 type Box = [x: number, y: number, w: number, h: number];
 interface Element { nombre: string; caja_px: Box; asiento?: number }
-export interface Layout { layout: string; elementos: Element[] }
+export interface Layout { layout: string; elementos: Element[]; extra?: Element[] }
 
 export interface Table {
   layout: string | null;
@@ -259,3 +259,93 @@ export class Extractor {
   }
 }
 export { cardName, parseAmount };
+
+// Usar un lector por grabación. read() permanece disponible para auditar el OCR bruto.
+export class StableExtractor {
+  private reader = new Extractor();
+  private last = -Infinity;
+  private layout: string|null = null;
+  private history = new Map<string,{value:string;since:number}>();
+
+  read(px: Pixels, ms: number) {
+    if (!Number.isFinite(ms)) throw new RangeError("Tiempo inválido");
+    if (ms <= this.last || ms-this.last > 250) {
+      this.history.clear();
+      this.reader = new Extractor();
+    }
+    this.last = ms;
+    const raw = this.reader.read(px);
+    if (!raw.layout || raw.layout !== this.layout) this.history.clear();
+    this.layout = raw.layout;
+    const next = new Map<string,{value:string;since:number}>();
+    const stable = <T,>(key:string, item:T):T|null => {
+      if (item == null) return null;
+      const value=JSON.stringify(item);
+      const prev=this.history.get(key);
+      const since=prev?.value===value ? prev.since : ms;
+      next.set(key,{value,since});
+      return ms-since >= 500 ? item : null;
+    };
+    const seats=(name:string,items:Record<number,number|null>) =>
+      Object.fromEntries(Object.entries(items).map(([i,n])=>[i,stable(name+i,n)]));
+    const table:Table = {
+      layout:stable("layout",raw.layout),pot:stable("pot",raw.pot),hero_stack:stable("stack",raw.hero_stack),
+      dealer:stable("dealer",raw.dealer),accion:stable("accion",raw.accion),raise:stable("raise",raw.raise),
+      blinds:stable("blinds",raw.blinds),seat_stack:seats("seat",raw.seat_stack),bet_seat:seats("bet",raw.bet_seat),
+      clock:seats("clock",raw.clock),hero_cards:raw.hero_cards.map((c,i)=>stable("hero"+i,c)),
+      board:raw.board.map((c,i)=>stable("board"+i,c)),
+    };
+    const layout=LAYOUTS.find(l=>l.layout===raw.layout);
+    const extra=layout && extras(px,layout);
+    const confirmed=extra ? {
+      fold:stable("fold",extra.fold),
+      presets:extra.presets.map((n,i)=>stable("preset"+i,n)),
+      pot_recogido:stable("recogido",extra.pot_recogido),
+      botes_laterales:stable("laterales",extra.botes_laterales),
+    } : null;
+    this.history=next;
+    return {raw,table,confirmed};
+  }
+}
+
+// Las fichas de color se separan de las cifras blancas. Si la caja corta
+// una cifra de otro bote, rechazar el conjunto en lugar de unir importes.
+export function extras(px:Pixels, layout:Layout) {
+  const box=(name:string)=>layout.extra?.find(e=>e.nombre===name)?.caja_px;
+  const fold=box("fold");
+  if (!fold || fold[2]!==138 || layout.layout==="bcpoker-cash-4") return null;
+  const [r,g,b]=ring(px,fold);
+  const cross=share(px,[fold[0]+43,fold[1]+43,52,52],white(220))>.07;
+  const state=!cross ? null : r>135 && r>2*g && r>2*b ? "activo" :
+    Math.max(r,g,b)-Math.min(r,g,b)<20 && r>80 ? "gris":null;
+  function numeric(area:Box,min:number){
+    const votes=[min-16,min,min+16,min+28].map(level=>{
+      const mask=inked(px,area,white(level));
+      return amounts.readScored(mask,whole(mask),"white");
+    }).filter(v=>v.value!==null);
+    return votes.length>=2 && votes.every(v=>v.raw===votes[0].raw) ? votes[0].value : null;
+  }
+  const presets=Array.from({length:5},(_,i)=>{
+    const area=box("preset_"+(i+1));
+    if(!area || state!=="activo")return null;
+    const [x,y]=area;
+    const [rr,gg,bb]=ring(px,area);
+    if(Math.abs(rr-128)>25 || Math.abs(gg-140)>25 || Math.abs(bb-110)>25)return null;
+    return numeric([x+8,y+45,122,48],205);
+  });
+  const pooled=(name:string)=>{
+    const area=box(name);
+    if(!area)return null;
+    const [x,y,w,h]=area;
+    let start=0;
+    while(start<w && share(px,[x+start,y,1,h],white(180))===0)start++;
+    if(start<5 || start>w*.35)return null;
+    let end=start+22;
+    // Buscar el espacio entre la ficha y la primera cifra.
+    while(end<w*.55 && share(px,[x+end,y,5,h],white(180))>0)end++;
+    if(end>=w*.55)return null;
+    if(share(px,[x,y,5,h],white(210))>0 || share(px,[x+w-5,y,5,h],white(210))>0)return null;
+    return numeric([x+end,y,w-end,h],190);
+  };
+  return {fold:state,presets,pot_recogido:pooled("pot_recogido"),botes_laterales:pooled("botes_laterales")};
+}
