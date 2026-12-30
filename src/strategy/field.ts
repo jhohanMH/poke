@@ -38,6 +38,9 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   const board = cards.slice(2);
   const {pot,call,stack} = s.amounts;
   if (board.length) {
+    if (call === 0 && s.multiway && s.holding.length >= 2 && pot && pot > 0 &&
+        !s.needsPut && stack && stack === s.setupStack && s.holding.every(r=>(s.amounts[r] ?? 0)>0))
+      return {hero,board,pot,cost:0,opponents:s.holding.length,kind:"postflop"};
     const solo = s.priceOnly && board.length === 3 && s.holding.length === 1 && (s.multiway || !s.ring);
     if ((!solo && (!s.multiway || s.holding.length < 2)) || s.needsPut || !call || !pot || !stack ||
         call <= 0 || call >= stack || pot <= call || s.holding.some(r => s.amounts[r] === 0)) return null;
@@ -75,7 +78,9 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   // Una entrada por 1 BB seguida de una subida. Incluir al jugador que aún
   // puede responder, sin sumar al bote fichas que todavía no ha pagado.
   const pending = s.holding.filter(r => (s.repeat || positions[r]! < me) && !matched.includes(r) && !short.includes(r));
-  if (pending.length && (s.repeat || (jam && pending.length !== 1) || high <= big || matched.length !== 1 ||
+  const doubleJam = jam && !s.repeat && matched.length === 2 && matched.every(r=>
+    s.amounts[r] === 0 && positions[r]! < me && pending.every(l=>positions[l]! < positions[r]!));
+  if (pending.length && (s.repeat || (jam && pending.length !== 1) || high <= big || (matched.length !== 1 && !doubleJam) ||
       positions[matched[0]]! >= me || pending.some(r => bets[r] !== big ||
         positions[r]! >= positions[matched[0]]!))) return null;
   if (high === big && !jam && !short.length && matched.length < 2) return null;
@@ -117,6 +122,8 @@ export function* fieldSteps(q: FieldAsk) {
   if (q.contested) high = 1 - (1-high)*q.contested/(q.pot+q.cost);
   // Margen adicional cuando quedan calles. No confundir equity con EV resuelto.
   const buffer = q.kind === "allin" || q.board.length === 5 ? 0 : .04;
-  const action = low > price + buffer ? "call" : high < price ? "fold" : null;
+  // Sin coste, evitar apostar por valor si incluso la estimación alta
+  // no alcanza la parte proporcional del bote.
+  const action = q.cost === 0 ? (high < 1/(q.opponents+1) ? "check" : null) : low > price + buffer ? "call" : high < price ? "fold" : null;
   return {action,price,low,high};
 }

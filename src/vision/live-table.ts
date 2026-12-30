@@ -150,6 +150,7 @@ export interface LiveTable {
   closings?: Partial<Record<number, Move[]>>;
   repeat?: boolean;
   paid?: number;
+  skippedBlind?: Rival;
   roundedStack?: boolean;
   pricePre?: boolean;
   short?: Rival[];
@@ -307,7 +308,7 @@ export class TableReader {
     const pendingLevel = !!blinds && !confirmed && JSON.stringify(this.level) !== this.lastBlinds;
     const level = pendingLevel ? undefined : this.level;
     const turn = (design === "compact" ? myTurn(px[8],true) : myTurn(px[40])) &&
-      (!activeOnly || !!blinds || heroDeals || seats.some(s => s.occupied || s.holding));
+      (!activeOnly || !!blinds || heroDeals || seats.some(s => s.holding || s.dealer) || (!!level && seats.some(s=>s.occupied)));
     const prices = postflop && (!activeOnly || turn);
     let depth: number | undefined;
     let setupStack: number | undefined;
@@ -337,6 +338,7 @@ export class TableReader {
     const bets: LiveTable["bets"] = {};
     let control: LiveTable["control"];
     let observedCall: number | undefined;
+    let skippedBlind: Rival | undefined;
     const short: Rival[] = [];
     if (preflop) {
       control = actionControl(px[8]);
@@ -369,7 +371,31 @@ export class TableReader {
         }
       }
       observedCall = amounts.call;
-      const price = JSON.stringify([key,control,amounts,bets]);
+      // Una placa sin cartas justo después del botón puede no participar.
+      // Confirmar el número de antes y ambas ciegas antes de quitarla.
+      if (ring && level?.format === "torneo" && level.ante > 0 && ring.me < 6) {
+        const skip = RIVALS.find(r=>ring?.positions[r] === 6);
+        if (skip && !holding.includes(skip) && !bets[skip] && !rejected.some(x=>x.startsWith("apuesta"))) {
+          const alt = readRing(heroDeals,seats.map((s,i)=>RIVALS[i]===skip ? {...s,occupied:false} : s));
+          const sb = holding.find(r=>alt?.positions[r]===6);
+          const bb = holding.find(r=>alt?.positions[r]===7);
+          if (alt && sb && bb && bets[sb]===level.small && bets[bb]===level.big) {
+            bubble = read("pot",38,"white",true);
+            const expected = level.ante*(1+Object.keys(alt.positions).length);
+            const tile = px[7];
+            const total = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"yellow",SURE);
+            const predicted = expected + Object.values(bets).reduce((a,b)=>a+b,0);
+            // Solo cotejar una suma predicha. Nunca publicar un bote de baja confianza.
+            const display = total.raw?.endsWith("K") ? Math.round(predicted/10)*10 : predicted;
+            if (bubble === expected || (bubble === undefined && total.confidence >= .84 && total.value === display)) {
+              ring = alt;
+              skippedBlind = skip;
+              short.length = 0;
+            }
+          }
+        }
+      }
+      const price = JSON.stringify([key,control,amounts,bets,skippedBlind]);
       if (price !== this.lastPrice) {
         delete amounts.call;
         control = undefined;
@@ -396,7 +422,7 @@ export class TableReader {
     const ids = (row: typeof seats) => RIVALS.filter((_,i)=>row[i].occupied).join("");
     const dealer = (heroDeals ? "0" : "") + RIVALS.filter((_,i)=>seats[i].dealer).join("");
     const seatTrace = ids(rawSeats) + "/" + ids(seats) + " botón=" + (dealer || "?");
-    return { roundedStack, seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
+    return { skippedBlind, roundedStack, seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
       blinds:activeOnly ? level : confirmed, turn, control, observedCall, short:stable && (amounts.call || control) ? short : [], bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
   }
 }

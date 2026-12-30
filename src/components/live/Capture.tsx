@@ -49,6 +49,7 @@ export class LiveReader {
   private design?: Design;
   private seats = new TableReader();
   private reader = new CardReader(BCPOKER_MOBILE.cards);
+  private streak = Array<number>(7).fill(0);
   private stable = new Stabilizer(7);
   private tracker = new HandTracker();
   private history = new LiveHistory();
@@ -100,6 +101,7 @@ export class LiveReader {
       this.seats = new TableReader();
       this.history = new LiveHistory();
       this.tracker = new HandTracker();
+      this.streak.fill(0);
       this.stable = new Stabilizer(7);
       this.hero = this.board = false;
       this.pendingSince = undefined;
@@ -148,6 +150,7 @@ export class LiveReader {
     if ((this.board && !board) || (this.hero && !hero && !board) || changed) {
       this.board = this.hero = false;
       this.tracker = new HandTracker();
+      this.streak.fill(0);
       this.stable = new Stabilizer(7);
       return null;
     }
@@ -157,10 +160,14 @@ export class LiveReader {
     const hand = this.tracker.hands.at(-1);
     return cards.map((c, i) => {
       const evidence = hand?.evidence[i];
+      const clear = i >= 2 && c !== null && evidence?.card === c && readings[i].card === c &&
+        readings[i].confidence >= .96 && !readings[i].dimmed &&
+        !readings.some((r,j)=>i!==j && r.card === c);
+      this.streak[i] = clear ? this.streak[i]+1 : 0;
       return {
         confidence: readings[i].confidence,
         card: evidence?.card ?? c,
-        uncertain: filled(c, i) && (!evidence || doubtful(evidence) || readings[i].confidence < SURE || readings[i].card !== evidence.card),
+        uncertain: filled(c, i) && (!evidence || (doubtful(evidence) && this.streak[i]<5) || readings[i].confidence < SURE || readings[i].card !== evidence.card),
       };
     });
   }

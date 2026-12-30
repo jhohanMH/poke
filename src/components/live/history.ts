@@ -52,6 +52,8 @@ export class LiveHistory {
   observe(s: LiveTable, count: number) {
     // La posición no cambia durante una mano, aunque se vacíe un asiento.
     if (count >= 2 && s.blinds) {
+      if (count === 2 && !this.returned && s.skippedBlind && s.setupStack &&
+          (s.control || s.amounts.call)) this.ring = s.ring;
       this.ring ??= s.ring;
       if (this.ring && s.holding.every(r => this.ring?.positions[r] !== undefined)) s.ring = this.ring;
     }

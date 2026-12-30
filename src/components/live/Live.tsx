@@ -273,7 +273,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     if (completed) flushSync(() => setEstimate(completed));
   };
   const result = field && estimate?.key === fieldKey ? estimate.result : null;
-  const estimateText = field && result?.action ? (result.action === "fold" ? "Retirarse" :
+  const estimateText = field && result?.action ? (result.action === "check" ? "Pasar" : result.action === "fold" ? "Retirarse" :
     field.kind === "allin" ? "Igualar all-in" : "Igualar " + chipsText(field.cost)) : null;
   const pick = (card: Card) => {
     fixed.current.set(cards.length, card);
@@ -369,7 +369,9 @@ export function Live({ onClose }: { onClose: () => void }) {
     cards:cards.length, doubt, editing:!!edit, prompt:estimateText ? null : prompt, decision:estimateText ?? decision,
     calculating: !!key && !answer && error?.key !== key,
   });
-  const output = estimateText && overlay === estimateText ? overlay + " · aprox." : overlay;
+  const margin = overlay === checking && field && field.cost > 0 && result && !result.action &&
+    !read?.transition && !read?.pendingLevel && !edit && doubt === null;
+  const output = margin ? `Eq. ${Math.floor(result.low*100)}–${Math.ceil(result.high*100)}% · coste ${Math.round(result.price*100)}%` : estimateText && overlay === estimateText ? overlay + " · aprox." : overlay;
   const waitReason = !read || !read.turn || (overlay !== checking && overlay !== "Pasar disponible") ? "" :
     edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
     read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
@@ -395,6 +397,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     read?.blinds?.inferred ? "nivel=apuestas" : read?.visibleLevel ? "nivel=rótulo" : "",
     read?.inferredPosition ? "posiciónPor=ciegas" : "",
     read?.turn && read.seatTrace ? "asientos=" + read.seatTrace : "",
+    read?.skippedBlind ? "sinReparto=" + read.skippedBlind : "",
     trace,
     field && estimate?.key === fieldKey ? "equidadMs=" + estimate.ms + " fotogramasEquidad=" + estimate.frames : "",
     field && result ? "modelo=" + field.kind + " rivales=" + field.opponents + " precio=" + result.price.toFixed(3) +

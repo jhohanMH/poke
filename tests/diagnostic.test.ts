@@ -64,3 +64,18 @@ test("vídeo 1, 92 s. Cuatro rivales, uno no llega a cubrir el all-in",()=>{
   expect(back(first,second)).toMatchObject({pot:40300,cost:9100,opponents:4,contested:49000});
   expect(back(first,{...second,amounts:{}})).toBeNull();
 });
+
+test("vídeo 3, 38 s. Dos all-ins y una entrada pendiente, sin contar el exceso",()=>{
+  const s=turn({ring:{me:5,positions:{B:6,D:7,E:1,F:2,H:3}},holding:["B","D","E","F","H"],
+    blinds:{format:"torneo",big:1000,small:500,ante:125},setupStack:7775,control:"allin",
+    amounts:{F:0,H:0},bets:{B:500,D:1000,E:1000,F:32310,H:18470}});
+  expect(fieldAsk(s,[43,30])).toMatchObject({cost:7775,pot:18050,opponents:3});
+  expect(fieldAsk({...s,amounts:{F:0}},[43,30])).toBeNull();
+});
+
+test("vídeo 4, sin coste, exigir importes confirmados para evaluar pasar",()=>{
+  const s=turn({multiway:true,holding:["E","H","I"],setupStack:6125,
+    amounts:{stack:6125,pot:5850,call:0,E:47470,H:42650,I:4145}});
+  expect(fieldAsk(s,[50,31,21,33,7])).toMatchObject({cost:0,opponents:3});
+  expect(fieldAsk({...s,fieldPending:true},[50,31,21,33,7])).toBeNull();
+});
