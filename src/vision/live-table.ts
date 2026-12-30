@@ -285,7 +285,7 @@ export class TableReader {
       const tile = px[index];
       const result = this.reader.readLive(tile, { x:0, y:0, width:tile.width, height:tile.height }, colour, SURE,
         level?.format === "torneo" && colour === "white" && !bubble);
-      if (field === "stack") roundedStack = /[.,]\d{2}K$/i.test(result.raw);
+      if (field === "stack") roundedStack = /[.,]\d{2}K$/i.test(result.raw ?? "");
       const value = accepted(field, result);
       if (value === undefined) {
         const reason = result.value === null ? "ilegible" : result.confidence < SURE ? "conf." + result.confidence.toFixed(4) : "inválido";
