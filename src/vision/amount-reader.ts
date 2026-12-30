@@ -114,6 +114,13 @@ export class AmountReader {
       for (const delta of [-16, 16]) variants.push(this.readScored(px, tile, colour, 0, delta));
     }
     if (variants.some(v => v.value !== null && v.raw !== original.raw)) return original;
+    // Compresión del botón: exigir dos segmentaciones adicionales concordantes.
+    if (colour === "button" && original.value > 0 && original.confidence >= .8 &&
+        !variants.some(v => v.confidence >= minimum && v.raw === original.raw)) {
+      const retries = [-24,-32].map(offset => this.readScored(px,tile,colour,offset));
+      if (retries.every(v => v.confidence >= minimum && v.raw === original.raw &&
+          v.value === original.value)) return retries[0];
+    }
     return variants.find(v => v.value === original.value && v.raw === original.raw && v.confidence >= minimum) ?? original;
   }
 

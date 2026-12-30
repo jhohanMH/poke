@@ -81,3 +81,9 @@ test("un cambio de precio multiway retira inmediatamente la simulación anterior
   s.turn=false;
   expect(ask()).toBeNull();
 });
+
+test("los antes confirmados entran una sola vez en el coste",()=>{
+  const q=fieldAsk(state({confirmedAntes:175}),[0,1])!;
+  expect(q.pot).toBe(675);
+  expect(fieldDecision(q).price).toBeCloseTo(200/875);
+});

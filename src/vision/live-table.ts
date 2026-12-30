@@ -145,6 +145,7 @@ export interface LiveTable {
   depth?: number;
   setupStack?: number;
   bubble?: number;
+  confirmedAntes?: number;
   multiway?: boolean;
   fieldPending?: boolean;
   closings?: Partial<Record<number, Move[]>>;
@@ -323,6 +324,7 @@ export class TableReader {
       if (!prices) delete amounts.stack;
     } else this.lastStack = undefined;
     let bubble: number | undefined;
+    let confirmedAntes: number | undefined;
     if (prices) {
       read("pot", 7, "yellow");
       const call = read("call", 8, "button");
@@ -395,7 +397,22 @@ export class TableReader {
           }
         }
       }
-      const price = JSON.stringify([key,control,amounts,bets,skippedBlind]);
+      if (ring && level?.format === "torneo" && level.ante > 0) {
+        const expected = level.ante * (1 + Object.keys(ring.positions).length);
+        const tile = px[38];
+        const pool = this.reader.readLive(tile,{x:0,y:0,width:tile.width,height:tile.height},"white",SURE);
+        const bubbleValue = accepted("pot",pool);
+        if (bubbleValue === expected) confirmedAntes = expected;
+        else if (bubbleValue === undefined) {
+          const total = px[7];
+          const result = this.reader.readLive(total,{x:0,y:0,width:total.width,height:total.height},"yellow",SURE);
+          const posted = ring.me === 7 ? level.big : ring.me === 6 ? level.small : 0;
+          const predicted = Object.values(bets).reduce((sum,v)=>sum+v,expected+posted);
+          if (!result.raw?.endsWith("K") && accepted("pot",result) === predicted)
+            confirmedAntes = expected;
+        }
+      }
+      const price = JSON.stringify([key,control,amounts,bets,skippedBlind,confirmedAntes]);
       if (price !== this.lastPrice) {
         delete amounts.call;
         control = undefined;
@@ -423,6 +440,6 @@ export class TableReader {
     const dealer = (heroDeals ? "0" : "") + RIVALS.filter((_,i)=>seats[i].dealer).join("");
     const seatTrace = ids(rawSeats) + "/" + ids(seats) + " botón=" + (dealer || "?");
     return { skippedBlind, roundedStack, seatTrace, unmarkedSeats:stable ? unmarkedSeats : undefined, ring:stable ? ring : null, holding:stable ? holding : [], amounts, rejected, failures,
-      blinds:activeOnly ? level : confirmed, turn, control, observedCall, short:stable && (amounts.call || control) ? short : [], bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble };
+      blinds:activeOnly ? level : confirmed, turn, control, observedCall, short:stable && (amounts.call || control) ? short : [], bets, pendingLevel, visibleLevel:!!blinds, four, depth, setupStack, bubble, confirmedAntes };
   }
 }

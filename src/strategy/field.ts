@@ -1,3 +1,4 @@
+import { splitPots } from "./pots";
 import { expandClasses } from "@/gto/hand-index";
 import { topRange } from "@/gto/preflop-ranges";
 import { monteCarlo } from "@/worker/equity";
@@ -86,13 +87,18 @@ export function fieldAsk(s: LiveTable, cards: Card[]): FieldAsk | null {
   if (high === big && !jam && !short.length && matched.length < 2) return null;
   if (jam && matched.length > 4) return null;
   if (Object.entries(bets).some(([r,v]) => v >= posted + cost && !matched.includes(r as Rival))) return null;
-  // Excluir del bote elegible toda ficha que exceda nuestro máximo. Omitir
-  // antes no confirmados es conservador. No sumar otra vez las ciegas.
-  const eligible = Object.values(bets).reduce((sum,v) => sum + Math.min(v,posted+cost),posted);
+  const antes = s.confirmedAntes ?? 0;
+  const contributions = Object.entries(bets);
+  const folded = contributions.flatMap(([r],i)=>s.holding.includes(r as Rival) ? [] : [i+1]);
+  const {layers,refunds} = splitPots([posted+cost,...Object.values(bets)],folded,antes);
+  const ours = layers.filter(layer=>layer.eligible.includes(0));
+  // El precio anunciado incluye cualquier exceso que se devolvería.
+  const eligible = ours.reduce((sum,p)=>sum+p.amount,refunds[0])-cost;
   if (eligible <= 0) return null;
+  const shortest = Math.min(...short.map(r=>bets[r]!));
+  const seat = contributions.findIndex(([r,v])=>short.includes(r as Rival) && v===shortest)+1;
   return {hero,board,pot:eligible,cost,opponents:matched.length + pending.length + short.length,
-    ...(short.length ? {contested:[posted+cost,...Object.values(bets)].reduce(
-      (sum,v)=>sum+Math.min(v,...short.map(r=>bets[r]!)),0)} : {}),
+    ...(short.length ? {contested:ours.filter(p=>p.eligible.includes(seat)).reduce((sum,p)=>sum+p.amount,0)} : {}),
     kind:jam ? "allin" : high <= big ? "limp" : "raised"};
 }
 
