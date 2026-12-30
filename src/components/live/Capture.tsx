@@ -50,7 +50,7 @@ export class LiveReader {
   private seats = new TableReader();
   private reader = new CardReader(BCPOKER_MOBILE.cards);
   private streak = Array<number>(7).fill(0);
-  private stable = new Stabilizer(7);
+  private stable = new Stabilizer(7, 500, 250);
   private tracker = new HandTracker();
   private history = new LiveHistory();
   private pendingSince?: number;
@@ -102,7 +102,7 @@ export class LiveReader {
       this.history = new LiveHistory();
       this.tracker = new HandTracker();
       this.streak.fill(0);
-      this.stable = new Stabilizer(7);
+      this.stable = new Stabilizer(7, 500, 250);
       this.hero = this.board = false;
       this.pendingSince = undefined;
       return { slots:null, table:{changedTable:true,ring:null,holding:[],amounts:{},rejected:[]} as LiveTable };
@@ -151,7 +151,7 @@ export class LiveReader {
       this.board = this.hero = false;
       this.tracker = new HandTracker();
       this.streak.fill(0);
-      this.stable = new Stabilizer(7);
+      this.stable = new Stabilizer(7, 500, 250);
       return null;
     }
     this.board = board;

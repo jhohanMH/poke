@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { Capacitor } from "@capacitor/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FieldRun } from "./field-run";
-import { blindConflict, fieldAsk, type fieldDecision } from "@/strategy/field";
+import { blindConflict, fieldOrder, fieldAsk, type fieldDecision } from "@/strategy/field";
 import { customOpen, groupInfo, preflopAdvice, SEATS } from "./tournament";
 import { loadPreflop, nearest, PREFLOP, type PreflopId } from "@/gto/preflop-data";
 import { seatName, type PreflopTable } from "@/gto/preflop-tables";
@@ -273,8 +273,10 @@ export function Live({ onClose }: { onClose: () => void }) {
     if (completed) flushSync(() => setEstimate(completed));
   };
   const result = field && estimate?.key === fieldKey ? estimate.result : null;
-  const estimateText = field && result?.action ? (result.action === "check" ? "Pasar" : result.action === "fold" ? "Retirarse" :
+  const orderFromField = field && result ? fieldOrder(field,result) : null;
+  const estimateText = field && orderFromField ? (orderFromField === "check" ? "Pasar" : orderFromField === "fold" ? "Retirarse" :
     field.kind === "allin" ? "Igualar all-in" : "Igualar " + chipsText(field.cost)) : null;
+
   const pick = (card: Card) => {
     fixed.current.set(cards.length, card);
     setNeedsLine(false);
@@ -369,9 +371,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     cards:cards.length, doubt, editing:!!edit, prompt:estimateText ? null : prompt, decision:estimateText ?? decision,
     calculating: !!key && !answer && error?.key !== key,
   });
-  const margin = overlay === checking && field && field.cost > 0 && result && !result.action &&
-    !read?.transition && !read?.pendingLevel && !edit && doubt === null;
-  const output = margin ? `Eq. ${Math.floor(result.low*100)}–${Math.ceil(result.high*100)}% · coste ${Math.round(result.price*100)}%` : estimateText && overlay === estimateText ? overlay + " · aprox." : overlay;
+  const output = overlay === "Pasar disponible" ? "Pasar" : overlay;
   const waitReason = !read || !read.turn || (overlay !== checking && overlay !== "Pasar disponible") ? "" :
     edit ? "edición" : read.transition ? "transición" : read.pendingLevel ? "cambio de nivel" :
     read.setupStack === 0 ? "sin fichas" : doubt !== null ? "carta dudosa " + doubt :
@@ -399,6 +399,7 @@ export function Live({ onClose }: { onClose: () => void }) {
     read?.turn && read.seatTrace ? "asientos=" + read.seatTrace : "",
     read?.skippedBlind ? "sinReparto=" + read.skippedBlind : "",
     trace,
+    field && result && !result.action ? "criterio=intervalo" : "",
     field && estimate?.key === fieldKey ? "equidadMs=" + estimate.ms + " fotogramasEquidad=" + estimate.frames : "",
     field && result ? "modelo=" + field.kind + " rivales=" + field.opponents + " precio=" + result.price.toFixed(3) +
       " equidad=" + result.low.toFixed(3) + "-" + result.high.toFixed(3) : "",
@@ -417,7 +418,7 @@ export function Live({ onClose }: { onClose: () => void }) {
         <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-4 overflow-y-auto py-4">
           {android && <p role="status" className="text-center text-sm text-muted">
             {loading ? "Cargando tabla…" : level ? "Ciegas " + level.small + "/" + level.big + " · Introduce tus fichas o elige tus BB" :
-              "Abre una mesa en BCPoker. La barra muestra la jugada sugerida. Si sigue en «Comprobando…», vuelve aquí para revisar los datos. «aprox.» compara pagar o retirarse por equidad estimada, sin calcular futuras apuestas ni premios. La barra no se puede pulsar."}
+              "Abre una mesa en BCPoker. La barra muestra la jugada sugerida. Si sigue en «Comprobando…», vuelve aquí para revisar los datos. Las decisiones de equidad son estimaciones en fichas. Ante un all-in sin ventaja clara se indica retirarse. No incluyen premios ni futuras apuestas. La barra no se puede pulsar."}
           </p>}
           {android && <button type="button" className="min-h-11 rounded-xl bg-panel text-accent" onClick={() => {
             setManual(false);

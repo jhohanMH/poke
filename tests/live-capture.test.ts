@@ -23,3 +23,12 @@ test("el puente rechaza fotogramas y tamaños distintos del perfil de recortes",
   expect(() => reader.decode({ id: "1", crops: [""] })).toThrow();
   expect(() => reader.decode({ id: "2", crops: Array(7).fill("") })).toThrow();
 });
+
+test("el flop apilado no confirma una carta transitoria de 375 ms",()=>{
+  const reader=new LiveReader();
+  for(let t=0;t<500;t+=125) expect(reader.push(frame(5),t)?.[2].card).toBeNull();
+  const final=frame(5);
+  final[2]={...final[2],card:20};
+  for(let t=500;t<1000;t+=125) expect(reader.push(final,t)?.[2].card).toBeNull();
+  expect(reader.push(final,1000)?.[2].card).toBe(20);
+});

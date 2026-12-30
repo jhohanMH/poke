@@ -20,6 +20,7 @@ export class Stabilizer {
   constructor(
     size: number,
     private readonly holdMs = HOLD_MS,
+    private readonly absenceMs = holdMs,
   ) {
     this.slots = Array.from({ length: size }, () => ({ value: null, candidate: null, since: 0, blurred: null }));
     this.unread = Array<boolean>(size).fill(false);
@@ -45,7 +46,7 @@ export class Stabilizer {
         s.candidate = r.card;
         s.since = timeMs;
       }
-      if (s.candidate !== s.value && timeMs - s.since >= this.holdMs) s.value = s.candidate;
+      if (s.candidate !== s.value && timeMs - s.since >= (s.candidate === null ? this.absenceMs : this.holdMs)) s.value = s.candidate;
       if (s.value !== null) s.blurred = null;
       this.unread[i] = s.blurred !== null && timeMs - s.blurred >= this.holdMs;
       return s.value;

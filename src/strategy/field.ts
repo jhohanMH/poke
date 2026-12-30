@@ -133,3 +133,13 @@ export function* fieldSteps(q: FieldAsk) {
   const action = q.cost === 0 ? (high < 1/(q.opponents+1) ? "check" : null) : low > price + buffer ? "call" : high < price ? "fold" : null;
   return {action,price,low,high};
 }
+
+// Política para intervalos sin una ventaja clara. Nunca usar la cota superior
+// de un bote lateral como si fuera la equidad media del jugador.
+export function fieldOrder(q: FieldAsk, result: ReturnType<typeof fieldDecision>) {
+  if (result.action) return result.action;
+  if (q.cost === 0) return "check";
+  if (q.kind === "allin" || q.contested || q.cost >= q.pot) return "fold";
+  const buffer = q.board.length === 5 ? 0 : .04;
+  return (result.low + result.high)/2 > result.price + buffer ? "call" : "fold";
+}

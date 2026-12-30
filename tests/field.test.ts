@@ -1,6 +1,6 @@
 import { LiveHistory } from "@/components/live/history";
 import { expect, test } from "vitest";
-import { blindConflict, fieldAsk, fieldDecision } from "@/strategy/field";
+import { blindConflict, fieldAsk, fieldOrder, fieldDecision } from "@/strategy/field";
 import { mixedIndex, preflopAdvice } from "@/components/live/tournament";
 import { parseCards } from "@/shared/cards";
 import { loadPreflop } from "@/gto/preflop-data";
@@ -86,4 +86,16 @@ test("los antes confirmados entran una sola vez en el coste",()=>{
   const q=fieldAsk(state({confirmedAntes:175}),[0,1])!;
   expect(q.pot).toBe(675);
   expect(fieldDecision(q).price).toBeCloseTo(200/875);
+});
+
+test("10♠ 10♣ contra tres all-ins, sin contar fichas fuera de alcance",()=>{
+  const q=fieldAsk(state({ring:{me:6,positions:{A:7,B:0,D:1,E:2,F:3,H:4,I:5}},
+    holding:["A","B","E","I"],control:"allin",amounts:{B:0,E:0,I:0},setupStack:9575,
+    bets:{A:200,B:20220,E:9775,I:30670},confirmedAntes:200}),parseCards("Ts Tc"))!;
+  expect(q).toMatchObject({kind:"allin",cost:9575,opponents:3,pot:29525});
+  const result=fieldDecision(q);
+  expect(result.low).toBeLessThan(result.price);
+  expect(result.high).toBeGreaterThan(result.price);
+  expect(fieldOrder(q,result)).toBe("fold");
+  expect(fieldOrder(q,{...result,action:"call"})).toBe("call");
 });
